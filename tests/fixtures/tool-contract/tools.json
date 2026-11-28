@@ -1509,6 +1509,18 @@
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "compose_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional LinkedIn /messaging/compose/ link saved earlier for this\nperson. Used only together with profile_urn and only when every recipient\nvalue in it equals that URN; then the profile page is skipped. Otherwise it\nis ignored and the profile page is used."
+        },
         "confirm_send": {
           "description": "Must be True to send the message",
           "type": "boolean"
