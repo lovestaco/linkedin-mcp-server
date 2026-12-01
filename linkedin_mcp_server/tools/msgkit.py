@@ -228,7 +228,11 @@ _PEOPLE_JS = r"""() => {
     text,
     company_id: id,
     slug,
-    ready: /associated members?/i.test(text) && /What they do/i.test(text),
+    // A narrow window draws the insight cards as a carousel ("Page 1 of 6"),
+    // so "What they do" is not on screen. With the function filter in the
+    // address, "N associated members" is that function's headcount anyway.
+    ready: /associated members?/i.test(text) && (/What they do/i.test(text) ||
+      (/facetCurrentFunction=/.test(location.search) && /Page 1 of \d+/i.test(text) && /Where they live/i.test(text))),
     // What the page showed instead, for the failure note: its title, where it
     // ended up (a redirect), and the body when there is no <main>.
     title: document.title,
