@@ -11,9 +11,14 @@ from collections.abc import Callable, Coroutine, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 import functools
+import logging
+import os
 from pathlib import Path
 import signal
 from typing import Any
+
+from patchright.async_api import Error as PlaywrightError
+from patchright.async_api import Page
 
 from linkedin_mcp_server.browser_launch import build_launch_options, describe_launch
 from linkedin_mcp_server.config import get_config
@@ -38,6 +43,14 @@ from linkedin_mcp_server.session_state import (
 )
 
 from linkedin_mcp_server.drivers.browser import close_browser, get_profile_dir
+
+logger = logging.getLogger(__name__)
+
+# msgkit: whose account this login is for. Only the address is typed; the person
+# enters the password. LinkedIn's login page has no stable id or name on the box
+# and holds a hidden second copy of the form.
+LOGIN_EMAIL_ENV = "LINKEDIN_LOGIN_EMAIL"
+_LOGIN_EMAIL_SELECTOR = 'input[autocomplete^="username"] >> visible=true'
 
 _PEER_SIGNED_IN = "   Another client already signed in; using its session."
 _SIGNED_OUT_MEANWHILE = "   Signed out while this login was open; sign in again."
@@ -270,6 +283,23 @@ async def _login_into_fresh_profile(
                 print(f"   Warning: viewer teardown failed: {teardown_error}")
 
 
+async def prefill_login_email(page: Page) -> bool:
+    """Type the expected account's address into the login form, if one is given.
+
+    Best effort: a page without the box (a saved-account chooser, a changed
+    layout) leaves the login as it was. The address is never logged.
+    """
+    email = os.environ.get(LOGIN_EMAIL_ENV, "").strip()
+    if not email:
+        return False
+    try:
+        await page.locator(_LOGIN_EMAIL_SELECTOR).first.fill(email, timeout=5000)
+    except PlaywrightError:
+        logger.info("Could not prefill the login email; type it in the window")
+        return False
+    return True
+
+
 async def _run_login(
     manager: BrowserManager,
     cookie_path: Path,
@@ -300,6 +330,7 @@ async def _run_login(
                 await asyncio.sleep(2)
                 if await resolve_remember_me_prompt(browser.page):
                     break
+            await prefill_login_email(browser.page)
 
             # Wait for manual login completion. The budget comes from
             # LOGIN_TIMEOUT (config.browser.login_timeout_seconds); 0 = unlimited.
