@@ -764,6 +764,57 @@
       "openWorldHint": true,
       "readOnlyHint": true
     },
+    "description": "Open /company/<slug>/people/?facetCurrentFunction=<id> (one page load,\nthe same page msgkit_company_people reads; 8 = Engineering), wait for\nthe insights, then scroll the member list under them to its end and\nread every person card. Scrolling and \"Show more results\" open no new\npage.\n\nReturns msgkit_company_people's fields {url, text, company_id, slug,\nready, title, at, body} (text is read before the list is scrolled)\nplus {people: [{url, name, degree, headline}], hidden_members (cards\nLinkedIn shows only as \"LinkedIn Member\"), complete (the list ended\nbefore max_people / max_seconds), scrolls, show_more_clicks}.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "company_slug": {
+          "type": "string"
+        },
+        "function_id": {
+          "default": 8,
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_people": {
+          "default": 2000,
+          "maximum": 5000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_seconds": {
+          "default": 300,
+          "maximum": 360,
+          "minimum": 10,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "company_slug"
+      ],
+      "type": "object"
+    },
+    "name": "msgkit_company_leaders",
+    "outputSchema": {
+      "additionalProperties": true,
+      "type": "object"
+    },
+    "title": "msgkit: Company People list (one function)"
+  },
+  {
+    "_meta": {
+      "fastmcp": {
+        "tags": [
+          "company",
+          "msgkit"
+        ]
+      }
+    },
+    "annotations": {
+      "openWorldHint": true,
+      "readOnlyHint": true
+    },
     "description": "Open /company/<slug>/people/?facetCurrentFunction=<id> (one page load;\n8 = Engineering) and wait until the insights have rendered. With the\nfilter, \"N associated members\" and the pinned first row of \"What they\ndo\" are that function's headcount, the same for every viewer (the\n\"People highlights\" line is personalised and is not used).\n\nReturns {url, text, company_id, slug, ready, title, at, body};\nready=false means the insights never appeared (retry later rather than\ntrusting the text); title/at/body say what the page showed instead.",
     "inputSchema": {
       "additionalProperties": false,

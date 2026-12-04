@@ -9,6 +9,9 @@ structured data instead of the whole page text:
   load), the newest posts with their text, and each post's share link read
   through its own "Copy link to post" menu item.
 - msgkit_person_company: /in/<user>/details/experience/, for the current company link.
+- msgkit_company_people: a company's People page with one function filter, for its headcount.
+- msgkit_company_leaders: the same page, plus every person card in its member list
+  (name, headline, profile link), read by scrolling the list to its end.
 - msgkit_account: who this browser is logged in as, and whether it is Premium.
 - msgkit_dm_check: read-only check of one person before a DM is prepared (degree, URN,
   existing conversation); sends nothing.
@@ -240,6 +243,116 @@ _PEOPLE_JS = r"""() => {
     body: m ? '' : (document.body ? document.body.innerText : '').slice(0, 1500),
   };
 }"""
+
+# The people cards on a company People page (each a [role=listitem] with the person's /in/ link): name, the
+# connection degree ("· 2nd"), and the headline, which is the line after the degree. Out-of-network members show
+# as "LinkedIn Member" with no link; they are only counted. The page scrolls inside main#workspace, not the window.
+_PEOPLE_LIST_JS = r"""() => {
+  const root = document.querySelector('main#workspace') || document.querySelector('main') || document.body;
+  const degRe = /^·?\s*(1st|2nd|3rd\+?)$/i;
+  const people = [];
+  const seen = new Set();
+  let hidden = 0;
+  // The member list is the [role=list] with the most person cards; the sidebar's "People also follow" cards are
+  // list items too, and one of them can link to a person ("Chandru & 2 others follow this page").
+  const personItems = l => [...l.querySelectorAll('[role="listitem"]')].filter(i => i.querySelector('a[href*="/in/"]')).length;
+  let list = null, best = 0;
+  for (const l of root.querySelectorAll('[role="list"]')) {
+    const n = personItems(l);
+    if (n > best) { best = n; list = l; }
+  }
+  for (const item of (list || root).querySelectorAll('[role="listitem"]')) {
+    const lines = (item.innerText || '').split('\n').map(s => s.trim()).filter(s => s && s !== '​');
+    const a = item.querySelector('a[href*="/in/"]');
+    if (!a) {
+      if (lines[0] === 'LinkedIn Member') hidden++;
+      continue;
+    }
+    const m = (a.getAttribute('href') || '').match(/linkedin\.com\/in\/([^/?#]+)/) || (a.href || '').match(/linkedin\.com\/in\/([^/?#]+)/);
+    if (!m) continue;
+    const url = 'https://www.linkedin.com/in/' + m[1];
+    if (seen.has(url)) continue;
+    seen.add(url);
+    const di = lines.findIndex(l => degRe.test(l));
+    const name = (di > 0 ? lines[0] : (lines[0] || '')).replace(/\s*·\s*(1st|2nd|3rd\+?)$/i, '').trim();
+    let headline = '';
+    if (di >= 0) headline = lines[di + 1] || '';
+    else if (lines.length > 1) headline = lines[1];
+    if (/^(based on your profile|message|follow|connect)$/i.test(headline)) headline = '';
+    people.push({ url, name, degree: di >= 0 ? lines[di].replace(/^·\s*/, '') : '', headline });
+  }
+  const more = [...root.querySelectorAll('button')].find(b => /^show more results$/i.test((b.innerText || '').trim()));
+  const atEnd = root.scrollHeight - root.scrollTop - root.clientHeight < 40;
+  return { people, hidden, more: !!more, at_end: atEnd };
+}"""
+
+_SHOW_MORE_JS = r"""() => {
+  const root = document.querySelector('main#workspace') || document.querySelector('main') || document.body;
+  const b = [...root.querySelectorAll('button')].find(b => /^show more results$/i.test((b.innerText || '').trim()));
+  if (!b) return false;
+  b.scrollIntoView({ block: 'center' });
+  b.click();
+  return true;
+}"""
+
+_SCROLL_LIST_JS = r"""(dy) => {
+  const root = document.querySelector('main#workspace');
+  if (root && root.scrollHeight > root.clientHeight) { root.scrollBy(0, dy); return root.scrollTop; }
+  window.scrollBy(0, dy);
+  return window.scrollY;
+}"""
+
+
+async def _wait_people_ready(page: Any) -> dict[str, Any]:
+    """Poll a company People page until its insights have rendered (at most 45s), nudging the lazy cards."""
+    info: dict[str, Any] = {}
+    # 45s: on a slow laptop the insights take over 20s to appear.
+    deadline = asyncio.get_running_loop().time() + 45
+    while True:
+        await _pause(1.2, 2.0)
+        info = await page.evaluate(_PEOPLE_JS)
+        if info.get("ready") or asyncio.get_running_loop().time() > deadline:
+            return info
+        # The insights cards render lazily: nudge the page.
+        await page.mouse.wheel(0, random.randint(500, 900))
+
+
+async def _read_people_list(page: Any, max_people: int, max_seconds: float) -> dict[str, Any]:
+    """Scroll a People page's member list to its end (clicking "Show more results" when LinkedIn shows it) and read
+    every card. Stops when the list stops growing, at max_people, or after max_seconds."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + max_seconds
+    got = await page.evaluate(_PEOPLE_LIST_JS)
+    still = scrolls = clicks = 0
+    while len(got["people"]) < max_people and loop.time() < deadline:
+        before = len(got["people"])
+        if got.get("more"):
+            if await page.evaluate(_SHOW_MORE_JS):
+                clicks += 1
+                await _pause(1.5, 2.8)
+        else:
+            await page.evaluate(_SCROLL_LIST_JS, random.randint(900, 1600))
+            scrolls += 1
+            await _pause(0.9, 1.8)
+        got = await page.evaluate(_PEOPLE_LIST_JS)
+        if len(got["people"]) > before or got.get("more"):
+            still = 0
+            continue
+        still += 1
+        # At the bottom with nothing new three times running: the list is complete.
+        if got.get("at_end") and still >= 3:
+            break
+        if still >= 8:
+            break
+    people = got["people"][:max_people]
+    return {
+        "people": people,
+        "hidden_members": got.get("hidden", 0),
+        "complete": len(got["people"]) < max_people and loop.time() < deadline,
+        "scrolls": scrolls,
+        "show_more_clicks": clicks,
+    }
+
 
 # One profile page: everything msgkit_connect needs to fill the profile-tracking
 # fields. The Experience card is lazy, so it is scrolled into view and polled
@@ -930,18 +1043,52 @@ def register_msgkit_tools(
         extractor = await get_ready_extractor(ctx, tool_name="msgkit_company_people")
         url = f"https://www.linkedin.com/company/{slug}/people/?facetCurrentFunction={function_id}"
         session = await _open(extractor, url)
-        page = session.page
-        info: dict[str, Any] = {}
-        # 45s: on a slow laptop the insights take over 20s to appear.
-        deadline = asyncio.get_running_loop().time() + 45
-        while True:
-            await _pause(1.2, 2.0)
-            info = await page.evaluate(_PEOPLE_JS)
-            if info.get("ready") or asyncio.get_running_loop().time() > deadline:
-                break
-            # The insights cards render lazily: nudge the page.
-            await page.mouse.wheel(0, random.randint(500, 900))
+        info = await _wait_people_ready(session.page)
         info["url"] = url
+        return info
+
+    @mcp.tool(
+        timeout=max(tool_timeout, 420),
+        title="msgkit: Company People list (one function)",
+        annotations={"readOnlyHint": True, "openWorldHint": True},
+        tags={"company", "msgkit"},
+    )
+    @tool_errors
+    async def msgkit_company_leaders(
+        company_slug: str,
+        ctx: Context,
+        function_id: Annotated[int, Field(ge=1, le=100)] = 8,
+        max_people: Annotated[int, Field(ge=1, le=5000)] = 2000,
+        max_seconds: Annotated[int, Field(ge=10, le=360)] = 300,
+    ) -> dict[str, Any]:
+        """
+        Open /company/<slug>/people/?facetCurrentFunction=<id> (one page load,
+        the same page msgkit_company_people reads; 8 = Engineering), wait for
+        the insights, then scroll the member list under them to its end and
+        read every person card. Scrolling and "Show more results" open no new
+        page.
+
+        Returns msgkit_company_people's fields {url, text, company_id, slug,
+        ready, title, at, body} (text is read before the list is scrolled)
+        plus {people: [{url, name, degree, headline}], hidden_members (cards
+        LinkedIn shows only as "LinkedIn Member"), complete (the list ended
+        before max_people / max_seconds), scrolls, show_more_clicks}.
+        """
+        slug = company_slug.strip().strip("/").split("/")[-1].lower()
+        extractor = await get_ready_extractor(ctx, tool_name="msgkit_company_leaders")
+        url = f"https://www.linkedin.com/company/{slug}/people/?facetCurrentFunction={function_id}"
+        session = await _open(extractor, url)
+        page = session.page
+        info = await _wait_people_ready(page)
+        info["url"] = url
+        if not info.get("ready"):
+            info.update(people=[], hidden_members=0, complete=False, scrolls=0, show_more_clicks=0)
+            return info
+        info.update(await _read_people_list(page, max_people, float(max_seconds)))
+        try:  # back to the top, as a reader would leave it
+            await page.evaluate(_SCROLL_LIST_JS, -10**7)
+        except Exception:
+            pass
         return info
 
     @mcp.tool(
