@@ -281,6 +281,25 @@ _PEOPLE_LIST_JS = r"""() => {
     if (/^(based on your profile|message|follow|connect)$/i.test(headline)) headline = '';
     people.push({ url, name, degree: di >= 0 ? lines[di].replace(/^·\s*/, '') : '', headline });
   }
+  // Some accounts still get the older People page: each card is a section with .org-people-profile-card__profile-info
+  // and no list roles; name, degree and headline sit in the artdeco-entity-lockup parts.
+  if (!people.length && !hidden) {
+    const txt = e => e ? (e.innerText || '').replace(/\s+/g, ' ').trim() : '';
+    for (const card of root.querySelectorAll('.org-people-profile-card__profile-info')) {
+      const name = txt(card.querySelector('.artdeco-entity-lockup__title'));
+      const a = card.querySelector('a[href*="/in/"]');
+      const m = a && (a.href || '').match(/linkedin\.com\/in\/([^/?#]+)/);
+      if (!m) {
+        if (/^LinkedIn Member$/i.test(name)) hidden++;
+        continue;
+      }
+      const url = 'https://www.linkedin.com/in/' + m[1];
+      if (seen.has(url)) continue;
+      seen.add(url);
+      const deg = (txt(card.querySelector('.artdeco-entity-lockup__degree')).match(/(1st|2nd|3rd\+?)/i) || [''])[0];
+      people.push({ url, name, degree: deg, headline: txt(card.querySelector('.artdeco-entity-lockup__subtitle')) });
+    }
+  }
   const more = [...root.querySelectorAll('button')].find(b => /^show more results$/i.test((b.innerText || '').trim()));
   const atEnd = root.scrollHeight - root.scrollTop - root.clientHeight < 40;
   return { people, hidden, more: !!more, at_end: atEnd };

@@ -152,3 +152,62 @@ def test_people_list_scrolls_to_the_end():
     ]
     assert got["show_more_clicks"] == 1
     assert got["complete"] is True
+
+
+# The older People page some accounts still get (2026-12): cards are sections, no list roles. Trimmed from a real card.
+_OLD_CARD = """<li><section class="artdeco-card full-width"><div class="org-people-profile-card__profile-info">
+  <div class="artdeco-entity-lockup artdeco-entity-lockup--stacked-center">
+    <div class="artdeco-entity-lockup__image"><a href="https://www.linkedin.com/in/{slug}?miniProfileUrn=x"><img alt="{name}"></a></div>
+    <div class="artdeco-entity-lockup__content">
+      <div class="artdeco-entity-lockup__title"><a aria-label="View {name}’s profile" href="https://www.linkedin.com/in/{slug}?miniProfileUrn=x">
+        <div class="lt-line-clamp">
+      {name}
+  </div></a></div>
+      <div class="artdeco-entity-lockup__badge"><span class="a11y-text">2nd degree connection</span>
+        <span class="artdeco-entity-lockup__degree" aria-hidden="true">·&nbsp;{deg}</span></div>
+      <div class="artdeco-entity-lockup__subtitle"><div class="t-14"><div class="lt-line-clamp">
+      {headline}
+  </div></div></div>
+    </div></div>
+  <span>Ohans Emmanuel is a mutual connection</span></div>
+  <footer><button aria-label="Invite {name} to connect">Connect</button></footer></section></li>"""
+
+_OLD_HTML = (
+    '<main id="main"><h2>1,203 associated members</h2><ul>'
+    + _OLD_CARD.format(
+        slug="rajat14",
+        name="Rajat Kumar",
+        deg="2nd",
+        headline="Senior Frontend Engineer at HelloFresh",
+    )
+    + _OLD_CARD.format(
+        slug="rajat14",
+        name="Rajat Kumar",
+        deg="2nd",
+        headline="Senior Frontend Engineer at HelloFresh",
+    )
+    + '<li><section class="artdeco-card"><div class="org-people-profile-card__profile-info">'
+    + '<div class="artdeco-entity-lockup__title"><div>LinkedIn Member</div></div></div></section></li>'
+    + "</ul></main>"
+)
+
+
+def test_people_list_older_layout():
+    global _HTML
+    saved = _HTML
+    _HTML = _OLD_HTML
+    try:
+        got = asyncio.run(_read())
+    except PlaywrightError as error:
+        pytest.skip(f"no browser to run the page script: {error}")
+    finally:
+        _HTML = saved
+    assert got["hidden"] == 1
+    assert got["people"] == [
+        {
+            "url": "https://www.linkedin.com/in/rajat14",
+            "name": "Rajat Kumar",
+            "degree": "2nd",
+            "headline": "Senior Frontend Engineer at HelloFresh",
+        }
+    ]
