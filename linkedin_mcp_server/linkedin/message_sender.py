@@ -186,6 +186,61 @@ _MESSAGE_CLEANUP_TIMEOUT_SECONDS = 1.0
 _SEND_REPLY_RESERVE_FRACTION = 1 / 6
 _SEND_REPLY_RESERVE_SECONDS = 5.0
 
+_COMPOSER_LAYOUT_JS = r"""
+    // Two messaging layouts exist. The older one wraps the composer in a
+    // <form> or dialog and tags each message with data-view-name. The newer
+    // (Tiptap) one has neither: the composer sits straight under <main>, its
+    // Send button is a plain type="button", and messages are flat
+    // [role="listitem"] rows with no event URN. Older-layout answers never
+    // change; the newer layout is used only when the editor has no form or
+    // dialog around it.
+    const LEGACY_SCOPE = 'form, dialog, [role="dialog"]';
+    const LEGACY_ITEMS = '[data-view-name="message-list-item"]';
+    const TIPTAP_ITEMS = '[role="listitem"]';
+    const itemsFor = tiptap => (tiptap ? TIPTAP_ITEMS : LEGACY_ITEMS);
+    const sendText = button => /^send$/i.test((button.innerText || '').trim());
+    // The composer box of the newer layout: the smallest ancestor of the
+    // editor, below <main>, that holds a visible Send button.
+    const composerBox = editor => {
+        if (!editor || editor.closest(LEGACY_SCOPE)) return null;
+        let ancestor = editor.parentElement;
+        while (ancestor && !ancestor.matches('main, body')) {
+            if (Array.from(ancestor.querySelectorAll('button')).some(
+                button => visible(button) && sendText(button)
+            )) {
+                return ancestor;
+            }
+            ancestor = ancestor.parentElement;
+        }
+        return null;
+    };
+    const sendButtonsIn = (scope, tiptap) => {
+        const usable = button =>
+            visible(button) && !button.closest(itemsFor(tiptap));
+        const legacy = Array.from(scope.querySelectorAll(
+            'button[type="submit"], button[data-control-name="send"]'
+        )).filter(usable);
+        if (legacy.length || !tiptap) return legacy;
+        return Array.from(scope.querySelectorAll('button')).filter(
+            button => usable(button) && sendText(button)
+        );
+    };
+    // A row of the newer layout holds a sender header (name, time) and the body
+    // together, so it has several <p>. The body is the <p> whose text is the
+    // message, made of text, <br>, <span> and <a> only.
+    const tiptapBodyOf = (row, wanted) => Array.from(row.querySelectorAll('p')).find(
+        paragraph => visible(paragraph) &&
+            paragraph.innerText === wanted &&
+            Array.from(paragraph.querySelectorAll('*')).every(
+                element => ['BR', 'SPAN', 'A'].includes(element.tagName)
+            )
+    ) || null;
+    // The newer layout links a profile by its URN (/in/ACoAA.../), the older
+    // one by its vanity name; either names the same person.
+    const pathNamesTarget = (path, target) =>
+        path === target.profilePath || path === `/in/${target.profileUrn}/`;
+"""
+
 # Narrow exception to the generic-selector rule for #1107: enterToSend uses
 # the send-toggle class only when the verified composer has no Send button.
 # If the class changes, confirmed sends remain unavailable.
@@ -228,7 +283,7 @@ _MESSAGE_COMPOSER_INSPECT_JS = r"""
             return null;
         }
     };
-    const messageRoute = target => {
+    const messageRoute = (target, tiptap = false) => {
         try {
             const url = new URL(window.location.href);
             const hostname = url.hostname.toLowerCase().replace(/\.$/, '');
@@ -267,6 +322,26 @@ _MESSAGE_COMPOSER_INSPECT_JS = r"""
             ) {
                 return null;
             }
+            if (
+                url.pathname === '/messaging/thread/new/' &&
+                (tiptap || url.searchParams.has('recipientUrns'))
+            ) {
+                // The newer layout redirects compose to this route and names
+                // the recipient only as recipientUrns=List(<urn>). Exactly one
+                // recipient must be named, and it must be this target. The
+                // older layout can sit on this route with no query at all.
+                const named = [
+                    ...values,
+                    ...url.searchParams.getAll('recipientUrns').map(value => {
+                        const match = /^List\(([A-Za-z0-9_-]+)\)$/.exec(value);
+                        return match ? match[1] : null;
+                    }),
+                ];
+                return named.length > 0 &&
+                    named.every(value => normalizeUrn(value) === target.profileUrn)
+                    ? url.href
+                    : null;
+            }
             return values.every(value => normalizeUrn(value) === target.profileUrn)
                 ? url.href
                 : null;
@@ -283,11 +358,14 @@ _MESSAGE_COMPOSER_INSPECT_JS = r"""
         ).filter(visible);
         if (editors.length !== 1) return {status: 'ambiguous_editor'};
         const editor = editors[0];
+        // Null on the older layout; the composer box on the newer one.
+        const box = composerBox(editor);
+        const itemSelector = itemsFor(box !== null);
         const semanticAncestors = element => {
             const scopes = [];
             let ancestor = element.parentElement;
             while (ancestor) {
-                if (ancestor.matches(scopeSelector(target))) {
+                if (ancestor.matches(scopeSelector(target)) || ancestor === box) {
                     scopes.push(ancestor);
                 }
                 ancestor = ancestor.parentElement;
@@ -313,12 +391,18 @@ _MESSAGE_COMPOSER_INSPECT_JS = r"""
         const owner = threadPane || localScopes.find(scope =>
             scope.matches('dialog, [role="dialog"]')
         ) || localScopes[0];
+        // The newer layout shows the recipient in the thread header, outside
+        // the composer box, so its <main> is read for identity too.
+        const identityMain = box !== null ? editor.closest('main') : null;
+        const identityScopes = identityMain
+            ? [...localScopes, identityMain]
+            : localScopes;
         const outsideDraftAndHistory = element =>
             element !== editor &&
             !editor.contains(element) &&
-            !element.closest('[data-view-name="message-list-item"]');
+            !element.closest(itemSelector);
         const identityElements = selector => Array.from(new Set(
-            localScopes.flatMap(scope => [
+            identityScopes.flatMap(scope => [
                 ...(scope.matches(selector) ? [scope] : []),
                 ...scope.querySelectorAll(selector),
             ])
@@ -337,21 +421,14 @@ _MESSAGE_COMPOSER_INSPECT_JS = r"""
         );
         if (
             !target.threadKey && (
-                paths.some(path => path !== target.profilePath) ||
+                paths.some(path => !pathNamesTarget(path, target)) ||
                 urns.some(urn => urn !== target.profileUrn)
             )
         ) {
             return {status: 'recipient_mismatch'};
         }
 
-        const submitButtons = scope => Array.from(
-            scope.querySelectorAll(
-                'button[type="submit"], button[data-control-name="send"]'
-            )
-        ).filter(button =>
-            visible(button) &&
-            !button.closest('[data-view-name="message-list-item"]')
-        );
+        const submitButtons = scope => sendButtonsIn(scope, box !== null);
         const localScope = buttonScopes.find(scope => submitButtons(scope).length > 0)
             || buttonScopes[0];
         const buttons = submitButtons(localScope);
@@ -366,11 +443,13 @@ _MESSAGE_COMPOSER_INSPECT_JS = r"""
             ancestorChain: localScopes,
             localScope,
             owner,
+            box,
+            tiptap: box !== null,
             buttons,
             enterToSend,
             active: document.activeElement === editor,
             empty: !(editor.innerText || '').replace(/\s+/g, ' ').trim(),
-            messageRoute: messageRoute(target),
+            messageRoute: messageRoute(target, box !== null),
         };
     };
     // The element whose subtree holds this conversation's messages. An
@@ -379,9 +458,9 @@ _MESSAGE_COMPOSER_INSPECT_JS = r"""
     // in its sibling, so climb to the nearest ancestor that holds a message
     // item, one visible editor, and stays below <main>. Otherwise keep the
     // owner, which leaves the send unconfirmed rather than widening the scope.
-    const threadScope = owner => {
+    const threadScope = (owner, tiptap = false) => {
         if (!owner || owner.matches('dialog, [role="dialog"]')) return owner;
-        const lists = '[data-view-name="message-list-item"]';
+        const lists = itemsFor(tiptap);
         let ancestor = owner.parentElement;
         while (ancestor && !ancestor.matches('main, body')) {
             const editors = Array.from(ancestor.querySelectorAll(
@@ -393,7 +472,7 @@ _MESSAGE_COMPOSER_INSPECT_JS = r"""
         }
         return owner;
     };
-"""
+""" + _COMPOSER_LAYOUT_JS
 
 # How a multi-line message sits in the editor. Inserting it whole with
 # `insertText` into the empty editor (`<p><br></p>`) gives one <p> per line and
@@ -509,6 +588,7 @@ _MESSAGE_COMPOSER_OWNER_JS = (
             ancestorChain: state.ancestorChain,
             button,
             localScope: state.localScope,
+            box: state.box,
             profilePath: target.profilePath,
             profileUrn: target.profileUrn,
             threadKey: target.threadKey || null,
@@ -700,6 +780,26 @@ _MESSAGE_CONFIRMATION_PREPARE_JS = (
         state.baseline = new Set(
             document.querySelectorAll('[data-view-name="message-list-item"]')
         );
+        // The newer layout carries no event URN to watch for, so its
+        // confirmation counts exact-text items instead. The count and the
+        // predicted bubble text are kept on <html>, which no re-render of the
+        // composer can remove (the marker below sits inside it).
+        if (composer.tiptap && !arg.threadKey) {
+            const rows = Array.from(
+                threadScope(arg.owner, true).querySelectorAll(TIPTAP_ITEMS)
+            ).filter(visible);
+            document.documentElement.setAttribute(
+                'data-linkedin-mcp-baseline-' + token,
+                String(rows.filter(row => tiptapBodyOf(
+                    row, rendered !== null ? rendered : arg.expected
+                )).length)
+            );
+            if (rendered !== null) {
+                document.documentElement.setAttribute(
+                    'data-linkedin-mcp-rendered-' + token, rendered
+                );
+            }
+        }
         // Kept as an attribute: the readiness check runs in another world,
         // where properties set on elements here are not visible.
         marker.setAttribute('data-linkedin-mcp-route', window.location.pathname);
@@ -739,7 +839,10 @@ _MESSAGE_CONFIRMATION_READY_JS = (
                 arg.owner?.querySelectorAll('[data-linkedin-mcp-confirmation]') || []
             ).find(
                 node => node.getAttribute('data-linkedin-mcp-confirmation') === arg.token
-            )?.getAttribute('data-linkedin-mcp-rendered') ?? null
+            )?.getAttribute('data-linkedin-mcp-rendered') ??
+                document.documentElement.getAttribute(
+                    'data-linkedin-mcp-rendered-' + arg.token
+                )
             : null;
         const exactVisibleUnit = node => {
             if (!visible(node)) return false;
@@ -897,6 +1000,50 @@ _MESSAGE_CONFIRMATION_READY_JS = (
                 acknowledged[0] === items[items.length - 1] &&
                 !sentByRecipient(scope, acknowledged[0]);
         };
+        // The newer layout marks no message with an event URN, so neither
+        // arm above can see an acknowledgement there. A send from a
+        // new-message composer counts when the editor has given the text up
+        // and the conversation pane now holds exactly one more row with that
+        // body than before submission, among the newest rows, and the row
+        // itself carries a sender header linking a profile other than the
+        // recipient's. LinkedIn first shows the message as a placeholder row
+        // with no such header (marked "Sending", measured live) and renders
+        // the header with the delivered message, so a row without one is not
+        // yet acknowledged, and a header naming the recipient is theirs. The
+        // header is read outside the body, which may link a profile in its
+        // text. A reply names a thread, not a person, so it never confirms
+        // this way.
+        const tiptapAcknowledged = () => {
+            if (arg.threadKey) return false;
+            const wanted = multiLine ? rendered : arg.expected;
+            if (wanted === null) return false;
+            const stored = document.documentElement.getAttribute(
+                'data-linkedin-mcp-baseline-' + arg.token
+            );
+            const before = stored === null ? NaN : Number(stored);
+            if (!Number.isInteger(before)) return false;
+            const composer = inspect(arg);
+            if (
+                composer.status !== 'valid' ||
+                composer.tiptap !== true ||
+                composer.messageRoute === null ||
+                composer.empty !== true
+            ) {
+                return false;
+            }
+            const rows = Array.from(
+                threadScope(composer.owner, true).querySelectorAll(TIPTAP_ITEMS)
+            ).filter(visible);
+            const matches = rows.filter(row => tiptapBodyOf(row, wanted));
+            if (matches.length !== before + 1) return false;
+            const node = matches[matches.length - 1];
+            if (rows.indexOf(node) < rows.length - 3) return false;
+            const body = tiptapBodyOf(node, wanted);
+            const header = Array.from(node.querySelectorAll('a[href*="/in/"]')).filter(
+                anchor => !body.contains(anchor)
+            );
+            return header.length > 0 && !header.some(linksRecipient);
+        };
         const confirmed = (() => {
             if (!arg.owner?.isConnected) return serverAcknowledged();
             const markers = Array.from(
@@ -938,7 +1085,9 @@ _MESSAGE_CONFIRMATION_READY_JS = (
         })();
         // Resolves on any truthy value, so a miss stays null. The path is
         // the one this invocation just accepted.
-        return confirmed ? {path: window.location.pathname} : null;
+        return (confirmed || tiptapAcknowledged())
+            ? {path: window.location.pathname}
+            : null;
     }"""
 )
 
@@ -947,6 +1096,12 @@ _MESSAGE_CONFIRMATION_DISPOSE_JS = r"""arg => {
     const state = confirmations?.get(arg.token);
     if (state?.observer) state.observer.disconnect();
     confirmations?.delete(arg.token);
+    document.documentElement.removeAttribute(
+        'data-linkedin-mcp-baseline-' + arg.token
+    );
+    document.documentElement.removeAttribute(
+        'data-linkedin-mcp-rendered-' + arg.token
+    );
     for (const element of (state?.scope || arg.owner)?.querySelectorAll(
         '[data-linkedin-mcp-candidate], [data-linkedin-mcp-editor], '
         + '[data-linkedin-mcp-confirmation]'
@@ -975,6 +1130,11 @@ _MESSAGE_COMPOSER_DISPOSE_JS = r"""owner => {
         if (state?.scope) scopes.add(state.scope);
     }
     confirmations?.clear();
+    for (const name of document.documentElement.getAttributeNames()) {
+        if (/^data-linkedin-mcp-(baseline|rendered)-/.test(name)) {
+            document.documentElement.removeAttribute(name);
+        }
+    }
     if (owner) {
         delete owner.__linkedinMcpConfirmations;
         delete owner.__linkedinMcpComposer;
@@ -1071,7 +1231,7 @@ _MESSAGE_COMPOSER_PINNED_JS = r"""
             return null;
         }
     };
-    const messageRoute = target => {
+    const messageRoute = (target, tiptap = false) => {
         try {
             const url = new URL(window.location.href);
             const hostname = url.hostname.toLowerCase().replace(/\.$/, '');
@@ -1110,6 +1270,26 @@ _MESSAGE_COMPOSER_PINNED_JS = r"""
             ) {
                 return null;
             }
+            if (
+                url.pathname === '/messaging/thread/new/' &&
+                (tiptap || url.searchParams.has('recipientUrns'))
+            ) {
+                // The newer layout redirects compose to this route and names
+                // the recipient only as recipientUrns=List(<urn>). Exactly one
+                // recipient must be named, and it must be this target. The
+                // older layout can sit on this route with no query at all.
+                const named = [
+                    ...values,
+                    ...url.searchParams.getAll('recipientUrns').map(value => {
+                        const match = /^List\(([A-Za-z0-9_-]+)\)$/.exec(value);
+                        return match ? match[1] : null;
+                    }),
+                ];
+                return named.length > 0 &&
+                    named.every(value => normalizeUrn(value) === target.profileUrn)
+                    ? url.href
+                    : null;
+            }
             return values.every(value => normalizeUrn(value) === target.profileUrn)
                 ? url.href
                 : null;
@@ -1120,25 +1300,28 @@ _MESSAGE_COMPOSER_PINNED_JS = r"""
     const scopeSelector = target => target.threadKey
         ? 'form, dialog, [role="dialog"], main'
         : 'form, dialog, [role="dialog"]';
-    const semanticAncestors = (element, target) => {
+    const semanticAncestors = (element, target, box) => {
         const scopes = [];
         let ancestor = element?.parentElement;
         while (ancestor) {
-            if (ancestor.matches(scopeSelector(target))) {
+            if (ancestor.matches(scopeSelector(target)) || ancestor === box) {
                 scopes.push(ancestor);
             }
             ancestor = ancestor.parentElement;
         }
         return scopes;
     };
-    const identitiesMatch = (scopes, editor, target) => {
+    const identitiesMatch = (scopes, editor, target, box) => {
         if (target.threadKey) return true;
+        const itemSelector = itemsFor(!!box);
+        const main = box ? editor.closest('main') : null;
+        const identityScopes = main ? [...scopes, main] : scopes;
         const outsideDraftAndHistory = element =>
             element !== editor &&
             !editor.contains(element) &&
-            !element.closest('[data-view-name="message-list-item"]');
+            !element.closest(itemSelector);
         const identityElements = selector => Array.from(new Set(
-            scopes.flatMap(scope => [
+            identityScopes.flatMap(scope => [
                 ...(scope.matches(selector) ? [scope] : []),
                 ...scope.querySelectorAll(selector),
             ])
@@ -1156,7 +1339,7 @@ _MESSAGE_COMPOSER_PINNED_JS = r"""
                 .map(name => normalizeUrn(element.getAttribute(name)))
         );
         return !(
-            paths.some(path => path !== target.profilePath) ||
+            paths.some(path => !pathNamesTarget(path, target)) ||
             urns.some(urn => urn !== target.profileUrn)
         );
     };
@@ -1167,12 +1350,13 @@ _MESSAGE_COMPOSER_PINNED_JS = r"""
             pinned.profilePath !== target.profilePath ||
             pinned.profileUrn !== target.profileUrn ||
             pinned.threadKey !== (target.threadKey || null) ||
-            messageRoute(target) !== pinned.route
+            messageRoute(target, !!pinned.box) !== pinned.route
         ) {
             return null;
         }
         const {editor, ancestorChain, button, localScope} = pinned;
-        const currentChain = semanticAncestors(editor, target);
+        const box = pinned.box || null;
+        const currentChain = semanticAncestors(editor, target, box);
         if (
             !owner.isConnected ||
             !editor?.isConnected ||
@@ -1190,16 +1374,12 @@ _MESSAGE_COMPOSER_PINNED_JS = r"""
             !visible(editor) ||
             !visible(button) ||
             !editor.matches('[role="textbox"][contenteditable="true"]') ||
-            !identitiesMatch(currentChain, editor, target)
+            composerBox(editor) !== box ||
+            !identitiesMatch(currentChain, editor, target, box)
         ) {
             return null;
         }
-        const buttons = Array.from(localScope.querySelectorAll(
-            'button[type="submit"], button[data-control-name="send"]'
-        )).filter(candidate =>
-            visible(candidate) &&
-            !candidate.closest('[data-view-name="message-list-item"]')
-        );
+        const buttons = sendButtonsIn(localScope, box !== null);
         if (
             buttons.length !== 1 ||
             buttons[0] !== button ||
@@ -1212,7 +1392,7 @@ _MESSAGE_COMPOSER_PINNED_JS = r"""
         }
         return pinned;
     };
-"""
+""" + _COMPOSER_LAYOUT_JS
 
 _MESSAGE_COMPOSER_WRITE_JS = (
     "(owner, arg) => {"
@@ -1287,7 +1467,7 @@ _MESSAGE_COMPOSER_CLEANUP_JS = (
     const currentChain = [];
     let ancestor = editor?.parentElement;
     while (ancestor) {
-        if (ancestor.matches(pinned.scopeSelector)) {
+        if (ancestor.matches(pinned.scopeSelector) || ancestor === pinned.box) {
             currentChain.push(ancestor);
         }
         ancestor = ancestor.parentElement;
@@ -1385,6 +1565,11 @@ _PROFILE_PATH_RE = re.compile(r"^/in/[^/?#]+/$")
 _MESSAGE_THREAD_PATH_RE = re.compile(r"^/messaging/thread/[A-Za-z0-9_=-]+/$")
 _THREAD_ROUTE_RE = re.compile(r"^/messaging/thread/([A-Za-z0-9_=%-]+)/$")
 _PROFILE_URN_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+# The newer messaging layout moves /messaging/compose/ to /messaging/thread/new/
+# and names the recipient only as recipientUrns=List(<urn>).
+_RECIPIENT_URNS_RE = re.compile(r"^List\(([A-Za-z0-9_-]+)\)$")
+# How long to let that move happen before the route is pinned.
+_COMPOSE_REDIRECT_WAIT_SECONDS = 6.0
 _PROFILE_URN_PREFIX = "urn:li:fsd_profile:"
 
 
@@ -1576,6 +1761,15 @@ def _message_page_url_is_safe(value: str, profile_urn: str) -> bool:
         parsed.path
     ):
         return False
+    if parsed.path == "/messaging/thread/new/" and "recipientUrns" in params:
+        # The newer layout names its recipient only through this query:
+        # exactly the target. The older layout can sit on this route with no
+        # query, which the checks above and the composer already cover.
+        named = list(recipient_values)
+        for value in params.get("recipientUrns", []):
+            match = _RECIPIENT_URNS_RE.fullmatch(value)
+            named.append(match.group(1) if match else "")
+        return all(_normalize_profile_urn(item) == profile_urn for item in named)
     return all(_normalize_profile_urn(item) == profile_urn for item in recipient_values)
 
 
@@ -1713,6 +1907,26 @@ class MessageSender:
                 display_name=display_name,
             ),
         )
+
+    async def _settle_compose_redirect(self) -> None:
+        """Let the newer layout finish moving the compose route to /messaging/thread/new/.
+
+        The route is pinned right after this and any later change fails the
+        send, so a redirect that lands a moment after navigation has to land
+        first. The older layout stays on the compose route and shows its
+        editor at once, which ends the wait early.
+        """
+        deadline = time.monotonic() + _COMPOSE_REDIRECT_WAIT_SECONDS
+        while time.monotonic() < deadline:
+            parsed = _safe_linkedin_url(self._page.url)
+            if parsed is None or parsed.path != "/messaging/compose/":
+                return
+            if await self._resolve_message_compose_box() is not None:
+                # An editor already on the compose route: give a late
+                # redirect one more moment, then take the route as it is.
+                await asyncio.sleep(0.5)
+                return
+            await asyncio.sleep(0.25)
 
     async def _resolve_message_compose_href(self) -> str | None:
         """Return an unambiguous recipient-specific top-card compose URL."""
@@ -2121,6 +2335,7 @@ class MessageSender:
         # visible contradiction. Do not replace this with a Voyager/private API.
         # See docs/decisions/2026-09-16-rendered-page.md.
         await self._navigator._navigate_to_page(target.compose_url)
+        await self._settle_compose_redirect()
         expected_route = self._page.url
         if not _message_page_url_is_safe(expected_route, target.profile_urn):
             return contracts.message_action_result(

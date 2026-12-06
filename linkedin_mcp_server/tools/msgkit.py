@@ -506,15 +506,40 @@ _DM_PROFILE_JS = r"""() => {
 }"""
 
 # The compose page after it settled: the conversation shown with the composer.
+#
+# Two layouts exist. The older one tags its messages with msg-s-* classes. The newer one (the
+# compose page moves to /messaging/thread/new/?recipientUrns=List(...)) has none of them: the
+# messages are flat [role=listitem] rows in the pane that holds the composer and the thread
+# header, and the composer sits under <main> with no <form> or dialog around it. Its editor and
+# rows render a few seconds after the page, so ``layout`` tells the caller how long to wait
+# before it may call a thread empty.
 _DM_THREAD_JS = r"""() => {
-  const events = document.querySelectorAll('[class*="msg-s-event"]').length;
+  const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const editor = [...document.querySelectorAll('[contenteditable="true"][role="textbox"]')].find(vis) || null;
+  let events = document.querySelectorAll('[class*="msg-s-event"]').length;
   const list = document.querySelector('[class*="msg-s-message-list-content"], [class*="msg-s-message-list"]');
-  const senders = [...new Set([...document.querySelectorAll('[class*="msg-s-message-group__name"], [class*="msg-s-event-listitem__name"]')]
+  let senders = [...new Set([...document.querySelectorAll('[class*="msg-s-message-group__name"], [class*="msg-s-event-listitem__name"]')]
     .map(e => (e.innerText || '').trim()).filter(Boolean))].slice(0, 6);
-  const text = list ? (list.innerText || '').replace(/\n{3,}/g, '\n\n').trim() : '';
+  let text = list ? (list.innerText || '').replace(/\n{3,}/g, '\n\n').trim() : '';
+  let layout = 'legacy';
+  if (!events && editor && !editor.closest('form, dialog, [role="dialog"]')) {
+    layout = 'tiptap';
+    let pane = editor.parentElement;
+    while (pane && pane.tagName !== 'MAIN' && !(pane.querySelector('a[href*="/in/"]') && pane.querySelector('[role="listitem"]'))) {
+      pane = pane.parentElement;
+    }
+    if (pane && pane.tagName !== 'MAIN') {
+      const rows = [...pane.querySelectorAll('[role="listitem"]')].filter(r => vis(r) && !r.contains(editor));
+      events = rows.length;
+      senders = [...new Set(rows.flatMap(r => [...r.querySelectorAll('a[href*="/in/"]')])
+        .map(a => (a.innerText || '').trim().split('\n')[0]).filter(Boolean))].slice(0, 6);
+      text = rows.map(r => (r.innerText || '').trim()).filter(Boolean).join('\n\n').replace(/\n{3,}/g, '\n\n');
+    }
+  }
   return {
     events,
-    composer: !!document.querySelector('[contenteditable="true"][role="textbox"], .msg-form__contenteditable'),
+    composer: !!(editor || document.querySelector('.msg-form__contenteditable')),
+    layout,
     senders,
     text: text.slice(-3500),
     path: location.pathname,
@@ -1270,14 +1295,23 @@ def register_msgkit_tools(
         await _pause(1.0, 2.0)
         session = await _open(extractor, compose)
         info: dict[str, Any] = {}
-        for _ in range(16):  # the thread loads after the page: wait up to ~8 s
+        seen = None  # the poll at which the newer layout's composer first showed
+        for poll in range(36):  # the thread loads after the page: wait up to ~18 s
             await asyncio.sleep(0.5)
             try:
                 info = await session.page.evaluate(_DM_THREAD_JS)
             except Exception:
                 info = {}
-            if info.get("events") or (info.get("composer") and _ >= 6):
+            if info.get("events"):
                 break
+            if info.get("composer") and info.get("layout") != "tiptap" and poll >= 6:
+                break
+            # The newer layout renders its rows some seconds after the composer, so an
+            # empty thread is believed only after the composer has stood for ~4 s.
+            if info.get("composer") and info.get("layout") == "tiptap":
+                seen = poll if seen is None else seen
+                if poll - seen >= 8:
+                    break
         out["conversation"] = {
             "exists": bool(info.get("events")),
             "events": int(info.get("events") or 0),

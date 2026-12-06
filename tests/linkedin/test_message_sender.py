@@ -172,6 +172,35 @@ class TestMessageTargetUrls:
                 "2-ZDBkMjZiY2UtNjQwYi00NzczLWIxYWYtNTczZTZhZDkzMzQ4XzEwMA==/",
                 True,
             ),
+            # The newer layout moves compose to /messaging/thread/new/ and names
+            # the recipient only as recipientUrns=List(<urn>): exactly the target.
+            (
+                "https://www.linkedin.com/messaging/thread/new/"
+                "?recipientUrns=List%28ACoAAB%29",
+                True,
+            ),
+            (
+                "https://www.linkedin.com/messaging/thread/new/"
+                "?recipientUrns=List%28OTHER%29",
+                False,
+            ),
+            (
+                "https://www.linkedin.com/messaging/thread/new/"
+                "?recipientUrns=List%28ACoAAB%2COTHER%29",
+                False,
+            ),
+            (
+                "https://www.linkedin.com/messaging/thread/new/?recipientUrns=ACoAAB",
+                False,
+            ),
+            (
+                "https://www.linkedin.com/messaging/thread/new/"
+                "?recipientUrns=List%28ACoAAB%29&recipient=OTHER",
+                False,
+            ),
+            # The older layout can sit on this route with no query; the composer
+            # checks and the newer layout's own route check in the page cover it.
+            ("https://www.linkedin.com/messaging/thread/new/", True),
             ("https://www.linkedin.com/feed/", False),
         ],
     )
@@ -179,6 +208,72 @@ class TestMessageTargetUrls:
         assert (
             message_sender_module._message_page_url_is_safe(url, "ACoAAB") is expected
         )
+
+
+class TestSettleComposeRedirect:
+    """The newer layout moves /messaging/compose/ to /messaging/thread/new/ a moment after load."""
+
+    @staticmethod
+    def _page(urls: list[str]):
+        page = MagicMock()
+        seen = iter(urls)
+        last = {"url": urls[0]}
+
+        def current() -> str:
+            try:
+                last["url"] = next(seen)
+            except StopIteration:
+                pass
+            return last["url"]
+
+        type(page).url = property(lambda _self: current())
+        return page
+
+    async def test_waits_for_the_redirect_to_land(self):
+        compose = "https://www.linkedin.com/messaging/compose/?recipient=ACoAAB"
+        moved = "https://www.linkedin.com/messaging/thread/new/?recipientUrns=List%28ACoAAB%29"
+        sender = _sender(self._page([compose, compose, compose, moved]))
+        sender._resolve_message_compose_box = AsyncMock(return_value=None)
+
+        with patch.object(message_sender_module.asyncio, "sleep", AsyncMock()) as nap:
+            await sender._settle_compose_redirect()
+
+        assert nap.await_count >= 2
+        assert sender._resolve_message_compose_box.await_count >= 2
+
+    async def test_an_editor_already_on_the_compose_route_ends_the_wait(self):
+        compose = "https://www.linkedin.com/messaging/compose/?recipient=ACoAAB"
+        sender = _sender(self._page([compose]))
+        sender._resolve_message_compose_box = AsyncMock(return_value=object())
+
+        with patch.object(message_sender_module.asyncio, "sleep", AsyncMock()) as nap:
+            await sender._settle_compose_redirect()
+
+        # one short pause for a late redirect, then the route is taken as it is
+        assert nap.await_count == 1
+
+    async def test_gives_up_after_the_wait_and_leaves_the_route_alone(self):
+        compose = "https://www.linkedin.com/messaging/compose/?recipient=ACoAAB"
+        sender = _sender(self._page([compose]))
+        sender._resolve_message_compose_box = AsyncMock(return_value=None)
+        clock = iter(i * 1.0 for i in range(100))
+
+        with (
+            patch.object(message_sender_module.asyncio, "sleep", AsyncMock()),
+            patch.object(
+                message_sender_module.time, "monotonic", side_effect=lambda: next(clock)
+            ),
+        ):
+            await sender._settle_compose_redirect()  # returns; the route check decides
+
+    async def test_a_route_that_is_already_not_compose_returns_at_once(self):
+        moved = "https://www.linkedin.com/messaging/thread/new/?recipientUrns=List%28ACoAAB%29"
+        sender = _sender(self._page([moved]))
+        sender._resolve_message_compose_box = AsyncMock(return_value=None)
+
+        await sender._settle_compose_redirect()
+
+        sender._resolve_message_compose_box.assert_not_awaited()
 
 
 class TestReadProfileMessageTarget:
