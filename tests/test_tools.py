@@ -109,6 +109,18 @@ def serve_extractor(monkeypatch: pytest.MonkeyPatch) -> Callable[[Any], AsyncMoc
         ),
         (
             "person",
+            "connect_with_person",
+            {"linkedin_username": "alice", "note": "   "},
+            "Note must contain non-whitespace characters",
+        ),
+        (
+            "person",
+            "connect_with_person",
+            {"linkedin_username": "alice", "note": "Hi\x00there"},
+            "Note must not contain control characters",
+        ),
+        (
+            "person",
             "get_sidebar_profiles",
             {"linkedin_username": "/feed/"},
             "not a personal profile",
@@ -1478,6 +1490,39 @@ class TestCompanyTools:
         await tool_fn("testcorp", mock_context, max_scrolls=25)
 
         assert mock_extractor.extract_page.call_args.kwargs["max_scrolls"] == 25
+
+    async def test_get_company_profile_passes_max_scrolls(
+        self, mock_context, serve_extractor
+    ):
+        mock_extractor = _make_mock_extractor({})
+
+        from linkedin_mcp_server.tools.company import register_company_tools
+
+        mcp = FastMCP("test")
+        register_company_tools(mcp)
+
+        serve_extractor(mock_extractor)
+        tool_fn = await get_tool_fn(mcp, "get_company_profile")
+        await tool_fn("testcorp", mock_context, sections="posts", max_scrolls=25)
+
+        assert mock_extractor.read_company.call_args.kwargs["max_scrolls"] == 25
+
+    @pytest.mark.parametrize("max_scrolls", [0, 51])
+    async def test_get_company_profile_rejects_out_of_range_max_scrolls(
+        self, max_scrolls
+    ):
+        from fastmcp.exceptions import ValidationError
+
+        from linkedin_mcp_server.tools.company import register_company_tools
+
+        mcp = FastMCP("test")
+        register_company_tools(mcp)
+
+        with pytest.raises(ValidationError, match="max_scrolls"):
+            await mcp.call_tool(
+                "get_company_profile",
+                {"company_name": "testcorp", "max_scrolls": max_scrolls},
+            )
 
     async def test_get_company_posts_omits_rate_limited_sentinel(
         self, mock_context, serve_extractor
