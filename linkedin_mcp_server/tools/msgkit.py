@@ -153,14 +153,16 @@ _CARDS_JS = r"""(limit) => {
   });
 }"""
 
-# The person's follower count, from the profile card beside their activity
-# ("4,321 followers"): the first such line before the first post card. Plain
-# text, no selector: None when the page does not show it.
+# The person's follower count from the card above the first post, as "4,321 followers".
+# LinkedIn shows "Followers" with the number on the next line, or both on one line.
 _FOLLOWERS_JS = r"""() => {
-  const lines = (document.body ? document.body.innerText : '').split('\n').map(s => s.trim());
-  for (const l of lines) {
+  const lines = (document.body ? document.body.innerText : '').split('\n').map(s => s.trim()).filter(Boolean);
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
     if (l === 'Feed post') break;
-    if (/^[\d.,]+\s*[KkMm]?\s+followers?$/.test(l)) return l;
+    if (/^[\d.,]+\s*[KkMm]?\s+followers?$/i.test(l)) return l;
+    const next = lines[i + 1] || '';
+    if (/^followers?$/i.test(l) && /^\d[\d.,]*\s*[KkMm]?$/.test(next)) return next + ' followers';
   }
   return null;
 }"""
