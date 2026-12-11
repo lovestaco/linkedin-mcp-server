@@ -493,7 +493,11 @@ _MESSAGE_EDITOR_LINES_JS = r"""
             if (
                 paragraph.nodeType !== Node.ELEMENT_NODE ||
                 paragraph.tagName !== 'P' ||
-                paragraph.attributes.length !== 0
+                // LinkedIn's Tiptap editor puts a generated class on every
+                // paragraph it holds (seen in December 2026, class="aoxjy1").
+                // A class does not change what the paragraph says; any other
+                // attribute (style, data-*, id) still stops the match.
+                Array.from(paragraph.attributes).some(attr => attr.name !== 'class')
             ) {
                 return null;
             }

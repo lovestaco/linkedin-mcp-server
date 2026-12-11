@@ -311,6 +311,43 @@ class TestSend:
         result = await _send(dom_page, _page(), message="line one\nline two")
         assert result["status"] == "sent"
 
+    async def test_a_multi_line_message_is_written_when_paragraphs_carry_a_class(
+        self, dom_page
+    ):
+        # LinkedIn's Tiptap editor gives every paragraph it holds a generated
+        # class (December 2026). That used to read as "not our text", so every
+        # multi-line send stopped with compose_interact_failed.
+        classed = """
+          const ed = document.getElementById('editor');
+          const mark = () => ed.querySelectorAll('p').forEach(p => {
+            if (!p.hasAttribute('class')) p.setAttribute('class', 'aoxjy1');
+          });
+          new MutationObserver(mark).observe(ed, {childList: true, subtree: true});
+        """
+        result = await _send(
+            dom_page,
+            _page(sender_script=classed),
+            message="line one\n\nline two\nline three",
+        )
+        assert result["status"] == "sent"
+
+    async def test_a_paragraph_with_another_attribute_is_still_refused(
+        self, dom_page
+    ):
+        # Only a class is tolerated: a style, id or data attribute means the
+        # editor holds something this tool did not write.
+        styled = """
+          const ed = document.getElementById('editor');
+          const mark = () => ed.querySelectorAll('p').forEach(p => {
+            if (!p.hasAttribute('data-x')) p.setAttribute('data-x', '1');
+          });
+          new MutationObserver(mark).observe(ed, {childList: true, subtree: true});
+        """
+        result = await _send(
+            dom_page, _page(sender_script=styled), message="line one\nline two"
+        )
+        assert result["status"] != "sent"
+
     async def test_a_message_that_never_appears_is_unconfirmed(self, dom_page):
         result = await _send(dom_page, _page(sender_script=SEND_NEVER_SHOWS))
 
