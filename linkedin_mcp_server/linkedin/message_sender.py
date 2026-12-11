@@ -1410,14 +1410,18 @@ _MESSAGE_COMPOSER_WRITE_JS = (
     + _MESSAGE_EDITOR_LINES_JS
     + r"""
         let pinned = validatePinned(arg, false);
-        if (!pinned) return 'invalid';
+        if (!pinned) return 'invalid:pinned-before-focus';
         const {editor} = pinned;
         if ((editor.innerText || '').replace(/\s+/g, ' ').trim()) {
             return 'occupied';
         }
         editor.focus();
         pinned = validatePinned(arg, false);
-        if (!pinned || document.activeElement !== editor) return 'invalid';
+        if (!pinned) return 'invalid:pinned-after-focus';
+        if (document.activeElement !== editor) {
+            return 'invalid:not-focused(' + document.hasFocus() + ',' +
+                (document.activeElement ? document.activeElement.tagName : 'none') + ')';
+        }
         if ((editor.innerText || '').replace(/\s+/g, ' ').trim()) {
             return 'occupied';
         }
@@ -1426,21 +1430,21 @@ _MESSAGE_COMPOSER_WRITE_JS = (
             !document.queryCommandSupported('insertText') ||
             typeof document.execCommand !== 'function'
         ) {
-            return 'unsupported';
+            return 'unsupported:no-insertText';
         }
         const inserted = document.execCommand('insertText', false, arg.message);
         if (editorMatches(editor, arg.message)) {
             pinned.ownedMessage = arg.message;
         }
-        if (inserted !== true) return 'unsupported';
+        if (inserted !== true) return 'unsupported:insertText-returned-false';
         pinned = validatePinned(arg, false);
-        if (
-            !pinned ||
-            document.activeElement !== editor ||
-            pinned.ownedMessage !== arg.message ||
-            !editorMatches(editor, arg.message)
-        ) {
-            return 'invalid';
+        if (!pinned) return 'invalid:pinned-after-insert';
+        if (document.activeElement !== editor) return 'invalid:focus-lost-after-insert';
+        if (pinned.ownedMessage !== arg.message) {
+            return 'invalid:text-not-owned(' + editor.childNodes.length + ' nodes)';
+        }
+        if (!editorMatches(editor, arg.message)) {
+            return 'invalid:text-mismatch(' + editor.childNodes.length + ' nodes)';
         }
         return 'written';
     }"""
@@ -2017,7 +2021,14 @@ class MessageSender:
             _MESSAGE_COMPOSER_WRITE_JS,
             {**self._message_target_argument(target), "message": message},
         )
-        return result if result in {"written", "occupied", "unsupported"} else "invalid"
+        if not isinstance(result, str):
+            return "invalid"
+        if result not in {"written", "occupied"}:
+            # The page says which check stopped the write ("invalid:not-focused(..)").
+            # The log keeps the reason; the caller still sees one status.
+            logger.warning("Message editor write stopped: %s", result)
+        kind = result.split(":", 1)[0]
+        return kind if kind in {"written", "occupied", "unsupported"} else "invalid"
 
     async def _wait_for_verified_submit(
         self,
