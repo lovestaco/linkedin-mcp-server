@@ -17,6 +17,8 @@ structured data instead of the whole page text:
 - msgkit_account: who this browser is logged in as, and whether it is Premium.
 - msgkit_dm_check: read-only check of one person before a DM is prepared (degree, URN,
   existing conversation); sends nothing.
+- msgkit_autolike: like the newest posts of the people you follow and/or 1st connections, from LinkedIn's
+  post search, at a steady pace and up to a cap (a port of the extension's Auto Like).
 - msgkit_connect: send one connection request (no note unless given) on a single
   profile view, and read the profile-tracking fields off that same page.
 
@@ -40,6 +42,10 @@ from linkedin_mcp_server.config.schema import DEFAULT_TOOL_TIMEOUT_SECONDS
 from linkedin_mcp_server.dependencies import get_ready_extractor, tool_errors
 from linkedin_mcp_server.linkedin import connection
 from linkedin_mcp_server.linkedin.identifiers import normalize_person_identifier
+from linkedin_mcp_server.tools.msgkit_autolike import (
+    run_autolike,
+    search_url as autolike_search_url,
+)
 from linkedin_mcp_server.tools.msgkit_connections import (
     CONNECTIONS_URL,
     list_connections,
@@ -1497,6 +1503,65 @@ def register_msgkit_tools(
                         pass
         else:
             out.update(status="failed", message="The Like button did not change after the click.")
+        return out
+
+    @mcp.tool(
+        timeout=max(tool_timeout, 3600),
+        title="msgkit: Auto Like",
+        annotations={"destructiveHint": True, "openWorldHint": True},
+        tags={"msgkit"},
+    )
+    @tool_errors
+    async def msgkit_autolike(
+        ctx: Context,
+        following: Annotated[
+            bool, Field(description="Posts from people and pages you follow.")
+        ] = True,
+        first: Annotated[
+            bool, Field(description="Posts from your 1st connections.")
+        ] = False,
+        likes_per_min: Annotated[int, Field(ge=1, le=10)] = 4,
+        max_likes: Annotated[int, Field(ge=1, le=200)] = 40,
+        max_seconds: Annotated[int, Field(ge=30, le=3000)] = 1500,
+        blacklist: Annotated[
+            list[str] | None,
+            Field(
+                description='Authors never liked, as "in/<slug>" or "company/<slug>" (any case).'
+            ),
+        ] = None,
+        dry_run: Annotated[
+            bool,
+            Field(description="Read the posts and report what would be liked; press nothing."),
+        ] = False,
+    ) -> dict[str, Any]:
+        """
+        Like the newest posts of the people you follow and/or your 1st connections.
+
+        One page load: LinkedIn's post search, posted by "following" and/or "first", newest first. Reads the
+        posts on the page, presses Like on each one that is not liked yet (never a post by a ``blacklist``
+        author), waits 60 / likes_per_min seconds after each, and scrolls for more. Stops at ``max_likes``,
+        after ``max_seconds``, or when six scrolls load no new post. A like is counted only after the
+        button's label changed.
+
+        Returns {url, likes: [{liked_at, author, author_url, headline, post_url}], seen, already_liked,
+        skipped_blacklisted, failed, stopped_reason, seconds}. stopped_reason: max_likes, limit, end, or
+        empty (the page showed no posts: not signed in, blocked, or no results; empty_text holds what the
+        page said).
+        """
+        url = autolike_search_url(following, first)
+        extractor = await get_ready_extractor(ctx, tool_name="msgkit_autolike")
+        session = await _open(extractor, url)
+        await _pause(1.5, 3.0)
+        out = await run_autolike(
+            session.page,
+            likes_per_min=likes_per_min,
+            max_likes=max_likes,
+            max_seconds=max_seconds,
+            blacklist=frozenset(blacklist or []),
+            dry_run=dry_run,
+            pause=_pause,
+        )
+        out["url"] = url
         return out
 
     @mcp.tool(
