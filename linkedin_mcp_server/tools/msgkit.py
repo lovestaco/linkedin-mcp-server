@@ -8,6 +8,8 @@ structured data instead of the whole page text:
 - msgkit_person_activity: /in/<user>/recent-activity/all/ only (no main profile
   load), the newest posts with their text, and each post's share link read
   through its own "Copy link to post" menu item.
+- msgkit_person_tab: /in/<user>/recent-activity/reactions/ or /comments/, the newest
+  cards' visible lines (when they last reacted or commented).
 - msgkit_person_company: /in/<user>/details/experience/, for the current company link.
 - msgkit_company_people: a company's People page with one function filter, for its headcount.
 - msgkit_company_leaders: the same page, plus every person card in its member list
@@ -28,7 +30,7 @@ import logging
 import random
 import re
 import time
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from urllib.parse import quote_plus
 
 from fastmcp import Context, FastMCP
@@ -165,6 +167,21 @@ _FOLLOWERS_JS = r"""() => {
     if (/^followers?$/i.test(l) && /^\d[\d.,]*\s*[KkMm]?$/.test(next)) return next + ' followers';
   }
   return null;
+}"""
+
+# Visible lines of the newest cards on a Reactions or Comments tab.
+_TAB_CARDS_JS = r"""(limit) => {
+  const cards = [...document.querySelectorAll('main [componentkey^="update-card-focus"]')].slice(0, limit);
+  return cards.map((c, i) => ({
+    index: i,
+    lines: (c.innerText || '').split('\n').map(s => s.trim()).filter(s => s && s !== '\u200b').slice(0, 80),
+  }));
+}"""
+
+_TAB_STATE_JS = r"""() => {
+  if (document.querySelector('main [componentkey^="update-card-focus"]')) return 'cards';
+  const t = (document.querySelector('main') || {}).innerText || '';
+  return /Nothing to see for now/i.test(t) ? 'empty' : 'none';
 }"""
 
 _INSTALL_COPY_HOOK_JS = r"""() => {
@@ -1036,6 +1053,52 @@ def register_msgkit_tools(
             "followers_text": await _followers(page),
             "message_url": await _message_url(page),
         }
+
+    @mcp.tool(
+        timeout=tool_timeout,
+        title="msgkit: Person Reactions / Comments",
+        annotations={"readOnlyHint": True, "openWorldHint": True},
+        tags={"person", "msgkit"},
+    )
+    @tool_errors
+    async def msgkit_person_tab(
+        linkedin_username: str,
+        tab: Literal["reactions", "comments"],
+        ctx: Context,
+        limit: Annotated[int, Field(ge=1, le=10)] = 3,
+    ) -> dict[str, Any]:
+        """
+        Open /in/<user>/recent-activity/<tab>/ (one page load) and return the
+        newest cards' visible lines: {url, tab, cards: [{index, lines}], empty_text}.
+        A Reactions card shows only the post's age; a Comments card also shows
+        the comment's own age, on a line of its own below the commenter's name.
+        """
+        username = normalize_person_identifier(linkedin_username)
+        extractor = await get_ready_extractor(ctx, tool_name="msgkit_person_tab")
+        url = f"https://www.linkedin.com/in/{username}/recent-activity/{tab}/"
+        session = await _open(extractor, url)
+        page = session.page
+        # Cards, or LinkedIn's "Nothing to see for now" when the tab is empty.
+        state = "none"
+        for _ in range(24):
+            state = await page.evaluate(_TAB_STATE_JS)
+            if state != "none":
+                break
+            await asyncio.sleep(0.5)
+        if state != "cards":
+            text = await page.evaluate(
+                "() => (document.querySelector('main')||{}).innerText || ''"
+            )
+            return {"url": url, "tab": tab, "cards": [], "empty_text": text[:600]}
+        await _pause(1.0, 2.5)
+        # Just after loading, a card's text can come back as one line: wait for its lines.
+        cards: list[dict[str, Any]] = []
+        for _ in range(16):
+            cards = await page.evaluate(_TAB_CARDS_JS, limit)
+            if cards and len(cards[0]["lines"]) >= 4:
+                break
+            await asyncio.sleep(0.5)
+        return {"url": url, "tab": tab, "cards": cards, "empty_text": ""}
 
     @mcp.tool(
         timeout=tool_timeout,

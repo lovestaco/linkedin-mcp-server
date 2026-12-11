@@ -19,6 +19,7 @@ structured results (no screenshots, no free-form page dumps).
 | Tool | Opens | Returns |
 |---|---|---|
 | `msgkit_person_activity` | `/in/<user>/recent-activity/all/` (never the main profile) | the newest posts: text, whether it is a repost, the original post link, and each post's share link |
+| `msgkit_person_tab` | `/in/<user>/recent-activity/reactions/` or `/comments/` | the newest cards' visible lines, for when they last reacted or commented |
 | `msgkit_person_company` | `/in/<user>/details/experience/` | the experience entries in page order; the one marked "Present" is the current job, with its numeric company link |
 | `msgkit_company_people` | `/company/<slug>/people/?facetCurrentFunction=8` (Engineering) | the page text, the company's numeric id and a `ready` flag |
 | `msgkit_account` | `/in/me/` | the logged-in member's name, profile URL and whether the account is Premium |

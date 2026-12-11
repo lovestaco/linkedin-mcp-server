@@ -1157,6 +1157,53 @@
     "_meta": {
       "fastmcp": {
         "tags": [
+          "msgkit",
+          "person"
+        ]
+      }
+    },
+    "annotations": {
+      "openWorldHint": true,
+      "readOnlyHint": true
+    },
+    "description": "Open /in/<user>/recent-activity/<tab>/ (one page load) and return the\nnewest cards' visible lines: {url, tab, cards: [{index, lines}], empty_text}.\nA Reactions card shows only the post's age; a Comments card also shows\nthe comment's own age, on a line of its own below the commenter's name.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "default": 3,
+          "maximum": 10,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "linkedin_username": {
+          "type": "string"
+        },
+        "tab": {
+          "enum": [
+            "reactions",
+            "comments"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "linkedin_username",
+        "tab"
+      ],
+      "type": "object"
+    },
+    "name": "msgkit_person_tab",
+    "outputSchema": {
+      "additionalProperties": true,
+      "type": "object"
+    },
+    "title": "msgkit: Person Reactions / Comments"
+  },
+  {
+    "_meta": {
+      "fastmcp": {
+        "tags": [
           "actions",
           "messaging"
         ]
