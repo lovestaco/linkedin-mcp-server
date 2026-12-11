@@ -25,6 +25,7 @@ structured results (no screenshots, no free-form page dumps).
 | `msgkit_account` | `/in/me/` | the logged-in member's name, profile URL and whether the account is Premium |
 | `msgkit_connect` | `/in/<user>/` (one view) | sends one connection request (no note unless given) and returns the profile fields read off that page: followers, place, country, company, company position, headline |
 | `msgkit_list_connections` | `/mynetwork/invite-connect/connections/` (one page load, then scrolling) | the account's connections newest first (name, link, tagline, connected-on, message link), stopping at a given profile, at the end, or after three scrolls that load nothing; an empty page is reported as `empty`, never as up to date |
+| `msgkit_inbox` | `/messaging/` (one page load, then GET requests only; at most 5 list pages and 40 histories, 1.5-4 s apart) | the account's own 1:1 conversations active after a time, newest first, with their latest messages; stops at the first answer that is not a plain 200 |
 | `msgkit_idle` | nothing (stays on the open page) | spends N seconds like a person reading: small uneven scrolls, mouse drifts, pauses |
 
 ### Details worth knowing

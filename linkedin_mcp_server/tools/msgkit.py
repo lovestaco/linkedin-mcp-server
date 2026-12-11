@@ -44,6 +44,7 @@ from linkedin_mcp_server.tools.msgkit_connections import (
     CONNECTIONS_URL,
     list_connections,
 )
+from linkedin_mcp_server.tools.msgkit_inbox import register_inbox_tool
 from linkedin_mcp_server.tools.msgkit_profile import build_fields
 
 logger = logging.getLogger(__name__)
@@ -985,6 +986,8 @@ def register_msgkit_tools(
     mcp: FastMCP, *, tool_timeout: float = DEFAULT_TOOL_TIMEOUT_SECONDS
 ) -> None:
     """Register the msgkit enrichment tools."""
+
+    register_inbox_tool(mcp, open_page=_open, pause=_pause, tool_timeout=tool_timeout)
 
     @mcp.tool(
         timeout=max(tool_timeout, 600),

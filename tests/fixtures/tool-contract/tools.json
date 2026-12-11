@@ -973,6 +973,60 @@
     "title": "msgkit: Idle Like a Reader"
   },
   {
+    "name": "msgkit_inbox",
+    "title": "msgkit: Inbox (read-only)",
+    "description": "Read this account's own Focused inbox: 1:1 conversations active after since_ms, newest\nfirst, each with its latest messages. GET requests only; sends nothing and types nothing.\nOpening the messaging page may mark its top conversation as read.\n\nReturns {stopped_reason, detail, next_cursor, newest_activity_ms, requests_made,\nconversations: [{urn, url, unread, last_activity_ms,\nperson: {urn, name, headline, profile_url}, messages: [{t, from_me, text}]}]}.\nstopped_reason is \"since\" or \"end\" (complete), \"limit\" or \"time\" (continue from\nnext_cursor), or \"blocked\", \"stale_query\", \"error\", \"empty\", \"no_mailbox\" (failed).",
+    "inputSchema": {
+      "properties": {
+        "since_ms": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cursor": {
+          "default": "",
+          "type": "string"
+        },
+        "max_list_pages": {
+          "default": 5,
+          "maximum": 5,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_histories": {
+          "default": 40,
+          "maximum": 40,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_seconds": {
+          "default": 300,
+          "maximum": 300,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": true
+    },
+    "_meta": {
+      "fastmcp": {
+        "tags": [
+          "msgkit",
+          "person"
+        ]
+      }
+    }
+  },
+  {
     "_meta": {
       "fastmcp": {
         "tags": [
