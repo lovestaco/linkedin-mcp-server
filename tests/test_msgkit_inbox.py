@@ -196,3 +196,28 @@ def test_page_requests_and_urn_encoding():
     assert url.endswith(
         "(conversationUrn:urn%3Ali%3Amsg_conversation%3A%28a%2Cb%3D%3D%29)"
     )
+
+
+async def test_read_thread_is_one_get_of_that_conversation():
+    asked = []
+
+    async def fetch(url):
+        asked.append(url)
+        data = {"messengerMessagesBySyncToken": {"elements": [msg(5, "me", "yo")]}}
+        return {"status": 200, "text": json.dumps({"data": data})}
+
+    out = await inbox.read_thread(fetch, mailbox="me", conversation_urn="urn:c(1)")
+    assert len(asked) == 1 and "urn:c(1)" in unquote(asked[0])
+    assert out["stopped_reason"] == "end" and out["requests_made"] == 1
+    assert out["conversations"] == [
+        {"urn": "urn:c(1)", "messages": [{"t": 5, "from_me": True, "text": "yo"}]}
+    ]
+
+
+@pytest.mark.parametrize("status,reason", [(429, "blocked"), (400, "stale_query")])
+async def test_read_thread_reports_a_refusal(status, reason):
+    async def fetch(url):
+        return {"status": status, "text": ""}
+
+    out = await inbox.read_thread(fetch, mailbox="me", conversation_urn="urn:c")
+    assert out["stopped_reason"] == reason and out["conversations"] == []

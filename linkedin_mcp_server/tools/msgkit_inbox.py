@@ -276,6 +276,43 @@ async def read_inbox(
             return done("end", None)
 
 
+async def read_thread(
+    fetch: Fetch,
+    *,
+    mailbox: str,
+    conversation_urn: str,
+    messages_qid: str = MESSAGES_QID,
+) -> dict[str, Any]:
+    """
+    Read one conversation's latest messages: a single GET, no conversation list.
+
+    Same answer shape as read_inbox, with the one conversation as {urn, messages}; stopped_reason is
+    "end" on success, else "blocked", "stale_query" or "error".
+    """
+    res = await fetch(history_url(conversation_urn, messages_qid))
+    reason, detail, found = "end", "", []
+    if res.get("status") != 200:
+        status = int(res.get("status") or 0)
+        reason, detail = _reason_for(status), f"HTTP {status}"
+    else:
+        try:
+            data = json.loads(res["text"])["data"]
+            elements = data["messengerMessagesBySyncToken"]["elements"]
+            found = [
+                {"urn": conversation_urn, "messages": parse_messages(elements, mailbox)}
+            ]
+        except (ValueError, KeyError, TypeError):
+            reason, detail = "error", "no messages in the answer"
+    return {
+        "stopped_reason": reason,
+        "detail": detail,
+        "next_cursor": None,
+        "newest_activity_ms": 0,
+        "requests_made": 1,
+        "conversations": found,
+    }
+
+
 def register_inbox_tool(
     mcp: FastMCP,
     *,
@@ -299,6 +336,7 @@ def register_inbox_tool(
         max_list_pages: Annotated[int, Field(ge=1, le=MAX_LIST_PAGES)] = MAX_LIST_PAGES,
         max_histories: Annotated[int, Field(ge=0, le=MAX_HISTORIES)] = MAX_HISTORIES,
         max_seconds: Annotated[int, Field(ge=1, le=MAX_SECONDS)] = MAX_SECONDS,
+        conversation_urn: str = "",
     ) -> dict[str, Any]:
         """
         Read this account's own Focused inbox: 1:1 conversations active after since_ms, newest
@@ -310,6 +348,9 @@ def register_inbox_tool(
         person: {urn, name, headline, profile_url}, messages: [{t, from_me, text}]}]}.
         stopped_reason is "since" or "end" (complete), "limit" or "time" (continue from
         next_cursor), or "blocked", "stale_query", "error", "empty", "no_mailbox" (failed).
+
+        With conversation_urn (a urn an earlier call returned), only that conversation's latest
+        messages are read, as {urn, messages}; the other arguments are ignored.
         """
         extractor = await get_ready_extractor(ctx, tool_name="msgkit_inbox")
         page = extractor._capture._session.page
@@ -337,6 +378,14 @@ def register_inbox_tool(
             async def fetch(url: str) -> dict[str, Any]:
                 return await session.page.evaluate(FETCH_JS, url)
 
+            if conversation_urn:
+                return await read_thread(
+                    fetch,
+                    mailbox=found["mailbox"],
+                    conversation_urn=conversation_urn,
+                    messages_qid=found["messages"] or MESSAGES_QID,
+                )
+
             return await read_inbox(
                 fetch,
                 mailbox=found["mailbox"],
@@ -361,6 +410,7 @@ def register_inbox_tool(
 __all__ = [
     "register_inbox_tool",
     "read_inbox",
+    "read_thread",
     "parse_conversation",
     "parse_messages",
     "read_page_requests",
