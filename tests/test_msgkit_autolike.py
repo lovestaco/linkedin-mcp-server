@@ -32,3 +32,39 @@ def test_author_key_is_the_blacklists_form():
     assert al.author_key("https://www.linkedin.com/company/Acme") == "company/acme"
     assert al.author_key("https://www.linkedin.com/feed/") == ""
     assert al.author_key("") == "" and al.author_key(None) == ""
+
+
+def test_age_label_in_days():
+    assert al.age_days("14h") == pytest.approx(14 / 24)
+    assert al.age_days("3d") == 3
+    assert al.age_days("1w") == 7
+    assert al.age_days("2mo") == 60
+    assert al.age_days("1yr") == 365
+    assert (
+        al.age_days("Edited") is None
+        and al.age_days("") is None
+        and al.age_days(None) is None
+    )
+
+
+def test_skip_reason_order_and_defaults():
+    base = {
+        "author_url": "https://www.linkedin.com/in/ada/",
+        "text": "Hello World",
+        "age_label": "2d",
+    }
+    kw = dict(
+        like_company_posts=False,
+        like_plain_reposts=False,
+        max_age_days=0,
+        skip_words=[],
+    )
+    assert al.skip_reason(base, **kw) == ""
+    company = {**base, "author_url": "https://www.linkedin.com/company/acme/"}
+    assert al.skip_reason(company, **kw) == "company"
+    assert al.skip_reason(company, **{**kw, "like_company_posts": True}) == ""
+    assert al.skip_reason({**base, "repost": "plain"}, **kw) == "repost"
+    assert al.skip_reason({**base, "repost": "quote"}, **kw) == ""
+    assert al.skip_reason(base, **{**kw, "max_age_days": 1}) == "old"
+    assert al.skip_reason({**base, "age_label": ""}, **{**kw, "max_age_days": 1}) == ""
+    assert al.skip_reason(base, **{**kw, "skip_words": ["world"]}) == "word"

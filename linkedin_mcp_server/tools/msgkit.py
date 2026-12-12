@@ -1529,6 +1529,20 @@ def register_msgkit_tools(
                 description='Authors never liked, as "in/<slug>" or "company/<slug>" (any case).'
             ),
         ] = None,
+        like_company_posts: Annotated[
+            bool, Field(description="Like posts by company pages too.")
+        ] = False,
+        like_plain_reposts: Annotated[
+            bool,
+            Field(description="Like a repost that carries no words of the reposter's own."),
+        ] = False,
+        max_age_days: Annotated[
+            int, Field(ge=0, le=365, description="Leave out older posts. 0: any age.")
+        ] = 0,
+        skip_words: Annotated[
+            list[str] | None,
+            Field(description="Leave out a post whose text contains any of these (any case)."),
+        ] = None,
         dry_run: Annotated[
             bool,
             Field(description="Read the posts and report what would be liked; press nothing."),
@@ -1543,8 +1557,9 @@ def register_msgkit_tools(
         after ``max_seconds``, or when six scrolls load no new post. A like is counted only after the
         button's label changed.
 
-        Returns {url, likes: [{liked_at, author, author_url, headline, post_url}], seen, already_liked,
-        skipped_blacklisted, failed, stopped_reason, seconds}. stopped_reason: max_likes, limit, end, or
+        Returns {url, likes: [{liked_at, author, author_url, headline, degree, post_url, text, posted_at, age_label,
+        reactions, comments, images, repost}], seen, already_liked, skipped_blacklisted, skipped_keys,
+        skipped_filtered, skipped_by, failed, stopped_reason, seconds}. stopped_reason: max_likes, limit, end, or
         empty (the page showed no posts: not signed in, blocked, or no results; empty_text holds what the
         page said).
         """
@@ -1558,6 +1573,10 @@ def register_msgkit_tools(
             max_likes=max_likes,
             max_seconds=max_seconds,
             blacklist=frozenset(blacklist or []),
+            like_company_posts=like_company_posts,
+            like_plain_reposts=like_plain_reposts,
+            max_age_days=max_age_days,
+            skip_words=skip_words,
             dry_run=dry_run,
             pause=_pause,
         )

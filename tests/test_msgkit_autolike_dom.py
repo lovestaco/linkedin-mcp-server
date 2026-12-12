@@ -25,6 +25,11 @@ def post(
     badge: bool = True,
     kind: str = "in",
     sticky: bool = False,
+    text: str = "",
+    age: str = "2h",
+    degree: str = "1st",
+    repost: str = "",
+    reactions: int | None = None,
 ) -> str:
     label = "like" if liked else "no reaction"
     # A button that never changes its label stands for a press LinkedIn ignored.
@@ -33,9 +38,22 @@ def post(
         if sticky
         else "this.setAttribute('aria-label','Reaction button state: like')"
     )
-    return f"""<div class="post" id="p-{slug}"><h2>Feed post</h2>
+    # "repost" is "plain" (only the original's text box) or "quote" (the reposter's words, then the original's).
+    head = f"<p>{name} reposted this</p>" if repost else ""
+    boxes = ""
+    if repost == "quote":
+        boxes += '<div data-testid="expandable-text-box">my own thoughts</div>'
+    if text:
+        boxes += f'<div data-testid="expandable-text-box">{text}</div>'
+    count = (
+        f"<span>{reactions}</span><span>reactions</span>"
+        if reactions is not None
+        else ""
+    )
+    return f"""<div class="post" id="p-{slug}">{head}<h2>Feed post</h2>
   <div><a href="/{kind}/{slug}/?miniProfileUrn=x">{name}</a>
-   {"<span>• 1st</span><span>Engineer at Acme</span>" if badge else ""}<span>2h</span>
+   {f"<span>• {degree}</span><span>Engineer at Acme</span>" if badge else ""}<span>{age} •</span>
+   {boxes}{count}
    <button aria-label="Open control menu for post by {name}">...</button>
    <button id="like-{slug}" aria-label="Reaction button state: {label}" onclick="{onclick}">Like</button></div></div>"""
 
@@ -95,7 +113,7 @@ async def test_likes_unliked_posts_and_counts_the_rest(dom_page):
             post("acme", "Acme Inc", badge=False, kind="company"),
         ),
     )
-    out = await run(dom_page, blacklist={"in/bob"})
+    out = await run(dom_page, blacklist={"in/bob"}, like_company_posts=True)
     assert names(out) == ["Ada Lovelace", "Acme Inc"]
     assert (
         out["seen"],
@@ -186,3 +204,74 @@ async def test_a_page_with_no_posts_is_empty(dom_page):
     await serve(dom_page, page_html("<p>No results found</p>"))
     out = await run(dom_page)
     assert out["stopped_reason"] == "empty" and "No results found" in out["empty_text"]
+
+
+async def test_a_followed_author_has_a_headline_too(dom_page):
+    await serve(dom_page, page_html(post("ada", "Ada", degree="Following")))
+    out = await run(dom_page)
+    assert out["likes"][0]["headline"] == "Engineer at Acme"
+    assert out["likes"][0]["degree"] == "Following"
+
+
+async def test_the_post_is_returned_with_what_was_read_of_it(dom_page):
+    await serve(
+        dom_page,
+        page_html(post("ada", "Ada", text="We shipped it", age="3d", reactions=26)),
+    )
+    out = await run(dom_page)
+    like = out["likes"][0]
+    assert like["text"] == "We shipped it"
+    assert like["age_label"] == "3d"
+    assert like["reactions"] == 26
+    assert like["repost"] == ""
+    assert like["posted_at"].startswith("20")
+
+
+async def test_company_posts_are_left_out_unless_asked_for(dom_page):
+    html = page_html(
+        post("ada", "Ada"), post("acme", "Acme Inc", badge=False, kind="company")
+    )
+    await serve(dom_page, html)
+    out = await run(dom_page)
+    assert names(out) == ["Ada"]
+    assert out["skipped_by"] == {"company": 1} and out["skipped_filtered"] == 1
+    assert (
+        await dom_page.get_attribute("#like-acme", "aria-label")
+        == "Reaction button state: no reaction"
+    )
+
+
+async def test_a_plain_repost_is_left_out_but_one_with_thoughts_is_liked(dom_page):
+    html = page_html(
+        post("plain", "Plain", repost="plain", text="their post"),
+        post("quote", "Quote", repost="quote", text="their post"),
+    )
+    await serve(dom_page, html)
+    out = await run(dom_page)
+    assert names(out) == ["Quote"]
+    assert out["likes"][0]["repost"] == "quote"
+    assert out["skipped_by"] == {"repost": 1}
+    await serve(dom_page, html)
+    out = await run(dom_page, like_plain_reposts=True)
+    assert names(out) == ["Plain", "Quote"]
+
+
+async def test_old_posts_and_skip_words_are_left_out(dom_page):
+    await serve(
+        dom_page,
+        page_html(
+            post("new", "New", age="5h", text="fresh news"),
+            post("old", "Old", age="2w", text="fresh news"),
+            post("hire", "Hire", age="1h", text="We are HIRING engineers"),
+            post("noage", "NoAge", age="", text="no age on this one"),
+        ),
+    )
+    out = await run(dom_page, max_age_days=7, skip_words=["hiring"])
+    assert names(out) == ["New", "NoAge"]
+    assert out["skipped_by"] == {"old": 1, "word": 1}
+
+
+async def test_blacklist_hits_are_counted_per_author(dom_page):
+    await serve(dom_page, page_html(post("Bob", "Bob"), post("ada", "Ada")))
+    out = await run(dom_page, blacklist={"in/bob"})
+    assert out["skipped_keys"] == {"in/bob": 1}

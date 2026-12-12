@@ -7,7 +7,10 @@ that is not liked yet, at a steady pace, and scroll for more until a stop rule f
 ``max_seconds`` used, or six scrolls in a row that load no new post (the end of the results).
 
 The caller passes the Like Blacklist as ``blacklist`` (keys like ``in/some-slug`` or ``company/some-slug``);
-posts by those authors are counted and never liked.
+posts by those authors are counted and never liked. It can also leave out company-page posts, plain reposts
+(a repost without the reposter's own words), posts older than ``max_age_days`` and posts that contain a skip
+word. Each post it likes is returned with what was read of it (text, age, counts, images), so the server can
+store it with the other posts.
 
 The loop is plain Python over a ``page``, so a test can run it on a page shaped like the results. The browser
 programs below are ports of the extension's post-root, author, headline and URN readers. A like is counted only
@@ -20,7 +23,7 @@ import asyncio
 import random
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable
 
 SEARCH_BASE = (
@@ -68,20 +71,28 @@ COLLECT_JS = r"""() => {
     }
     return null;
   };
-  // The headline is the text right after the connection-degree badge ("• 1st", "• 2nd", ...). A company
-  // or page post has no badge, so it has no headline.
-  const headlineOf = (root) => {
+  // Every visible piece of text in the post, in order.
+  const linesOf = (root) => {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     const texts = [];
     let node;
     while ((node = walker.nextNode())) {
-      const t = (node.textContent || '').trim();
-      if (t && t.length > 2) texts.push(t);
+      const t = (node.textContent || '').replace(/\u200b/g, '').trim();
+      if (t) texts.push(t);
     }
-    const at = texts.findIndex((t) => /^•\s*[123]/.test(t));
+    return texts;
+  };
+  // The headline is the text right after the badge that says how the author relates to you ("• 1st",
+  // "• 2nd", "• Following"). A company or page post has no badge, so it has no headline.
+  const badgeOf = (texts) => {
+    const t = texts.find((x) => /^•\s*(1st|2nd|3rd|Following|\d)/i.test(x));
+    return t ? t.replace(/^•\s*/, '').trim() : '';
+  };
+  const headlineOf = (texts) => {
+    const at = texts.findIndex((t) => /^•\s*(1st|2nd|3rd|Following|\d)/i.test(t));
     if (at < 0) return '';
     const next = texts[at + 1];
-    if (!next || /^\d+[smhdwy]/.test(next)) return '';
+    if (!next || /^\d+\s?(s|m|h|d|w|mo|yr|y)\b/i.test(next)) return '';
     return next;
   };
   let next = document.querySelectorAll('[data-msgkit-al]').length;
@@ -94,12 +105,29 @@ COLLECT_JS = r"""() => {
     const like = root.querySelector(LIKE);
     const ctrl = root.querySelector(CTRL);
     const a = root.querySelector('a[href*="/in/"], a[href*="/company/"]');
+    const texts = linesOf(root);
+    // The post's own words sit in an "expandable-text-box" whose full text is in the page even behind "...more".
+    // A repost with the reposter's words has a second box (the original's).
+    const boxes = Array.from(root.querySelectorAll('[data-testid="expandable-text-box"]'))
+      .map((e) => (e.innerText || '').trim());
+    const reposted = texts.slice(0, 8).some((t) => /\breposted( this)?$/i.test(t));
+    const age = texts.find((t) => /^\d+\s?(s|m|h|d|w|mo|yr|y)\b/i.test(t)) || '';
+    const rIdx = texts.findIndex((t) => /^reactions?$/i.test(t));
+    const reactions = rIdx > 0 ? parseInt(texts[rIdx - 1].replace(/[^\d]/g, ''), 10) : NaN;
+    const cm = texts.map((t) => t.match(/^([\d,]+)\s+comments?$/i)).find((m) => m);
     out.push({
       id,
       author: ((ctrl && ctrl.getAttribute('aria-label')) || '').replace('Open control menu for post by ', '').trim(),
       author_url: a ? (a.href || '').split('?')[0] : '',
-      headline: headlineOf(root),
+      headline: headlineOf(texts),
+      degree: badgeOf(texts),
       label: like ? (like.getAttribute('aria-label') || '') : '',
+      text: boxes.length ? boxes[0] : '',
+      repost: reposted ? (boxes.length >= 2 ? 'quote' : 'plain') : '',
+      age_label: age.replace(/\s*•.*$/, '').trim(),
+      reactions: Number.isNaN(reactions) ? null : reactions,
+      comments: cm ? parseInt(cm[1].replace(/,/g, ''), 10) : null,
+      images: Array.from(root.querySelectorAll('img')).map((i) => i.src).filter((u) => /feedshare|articleshare/.test(u)).slice(0, 4),
     });
   }
   return out;
@@ -168,6 +196,52 @@ def _is_liked(label: str | None) -> bool:
     return bool(label) and not label.endswith(NO_REACTION)
 
 
+_AGE_RE = re.compile(r"^(\d+)\s?(s|m|h|d|w|mo|yr|y)\b", re.I)
+_AGE_DAYS = {
+    "s": 1 / 86400,
+    "m": 1 / 1440,
+    "h": 1 / 24,
+    "d": 1,
+    "w": 7,
+    "mo": 30,
+    "yr": 365,
+    "y": 365,
+}
+
+
+def age_days(label: str | None) -> float | None:
+    """How old a post is, in days, from LinkedIn's age label ("14h", "3d", "1w", "2mo"); None when unreadable."""
+    m = _AGE_RE.match((label or "").strip())
+    return int(m.group(1)) * _AGE_DAYS[m.group(2).lower()] if m else None
+
+
+def skip_reason(
+    post: dict[str, Any],
+    *,
+    like_company_posts: bool,
+    like_plain_reposts: bool,
+    max_age_days: int,
+    skip_words: list[str],
+) -> str:
+    """Why a post is not liked, as company / repost / old / word; "" when it passes. A post whose age cannot be
+    read is not called old."""
+    if (
+        author_key(post.get("author_url")).startswith("company/")
+        and not like_company_posts
+    ):
+        return "company"
+    if post.get("repost") == "plain" and not like_plain_reposts:
+        return "repost"
+    if max_age_days > 0:
+        days = age_days(post.get("age_label"))
+        if days is not None and days > max_age_days:
+            return "old"
+    text = (post.get("text") or "").lower()
+    if text and any(w and w in text for w in skip_words):
+        return "word"
+    return ""
+
+
 async def _random_pause(lo: float, hi: float) -> None:
     await asyncio.sleep(random.uniform(lo, hi))
 
@@ -179,14 +253,22 @@ async def run_autolike(
     max_likes: int = 40,
     max_seconds: float = 1500,
     blacklist: set[str] | frozenset[str] = frozenset(),
+    like_company_posts: bool = False,
+    like_plain_reposts: bool = False,
+    max_age_days: int = 0,
+    skip_words: list[str] | None = None,
     dry_run: bool = False,
     pause: Callable[[float, float], Awaitable[None]] = _random_pause,
     clock: Callable[[], float] = time.monotonic,
 ) -> dict[str, Any]:
     """Like posts on the open results page until a stop rule fires.
 
-    Returns {likes, seen, already_liked, skipped_blacklisted, failed, stopped_reason, seconds}. ``likes`` holds
-    {liked_at, author, author_url, headline, post_url} for each post liked, in order. ``stopped_reason`` is:
+    Returns {likes, seen, already_liked, skipped_blacklisted, skipped_keys, skipped_filtered, skipped_by,
+    failed, stopped_reason, seconds}. ``likes`` holds {liked_at, author, author_url, headline, degree, post_url, text,
+    posted_at, age_label, reactions, comments, images, repost} for each post liked, in order. ``skipped_keys``
+    counts the blacklist hits per author key; ``skipped_by`` counts the filtered posts per reason (company,
+    repost, old, word). ``max_age_days`` 0 means any age; ``skip_words`` match anywhere in the post's text,
+    in any case. ``stopped_reason`` is:
       max_likes  the cap was reached
       limit      max_seconds ran out
       end        six scrolls in a row showed no new post
@@ -196,6 +278,9 @@ async def run_autolike(
     started = clock()
     gap = 60.0 / max(0.1, likes_per_min)
     blocked = {k.lower() for k in blacklist}
+    words = [w.strip().lower() for w in (skip_words or []) if w and w.strip()]
+    skipped_keys: dict[str, int] = {}
+    skipped_by: dict[str, int] = {}
     likes: list[dict[str, Any]] = []
     seen = already = skipped = failed = 0
     queue: list[dict[str, Any]] = []
@@ -208,6 +293,9 @@ async def run_autolike(
             "seen": seen,
             "already_liked": already,
             "skipped_blacklisted": skipped,
+            "skipped_keys": skipped_keys,
+            "skipped_filtered": sum(skipped_by.values()),
+            "skipped_by": skipped_by,
             "failed": failed,
             "stopped_reason": why,
             "dry_run": dry_run,
@@ -247,6 +335,16 @@ async def run_autolike(
                     already += 1
                 elif author_key(p.get("author_url")) in blocked:
                     skipped += 1
+                    k = author_key(p.get("author_url"))
+                    skipped_keys[k] = skipped_keys.get(k, 0) + 1
+                elif why := skip_reason(
+                    p,
+                    like_company_posts=like_company_posts,
+                    like_plain_reposts=like_plain_reposts,
+                    max_age_days=max_age_days,
+                    skip_words=words,
+                ):
+                    skipped_by[why] = skipped_by.get(why, 0) + 1
                 else:
                     queue.append(p)
             if not queue:
@@ -301,10 +399,22 @@ async def run_autolike(
 
 
 def _record(post: dict[str, Any], post_url: str) -> dict[str, Any]:
+    now = datetime.now(timezone.utc)
+    days = age_days(post.get("age_label"))
     return {
-        "liked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "liked_at": now.isoformat(timespec="seconds"),
         "author": post.get("author") or "",
         "author_url": post.get("author_url") or "",
         "headline": post.get("headline") or "",
+        "degree": post.get("degree") or "",
         "post_url": post_url,
+        "text": post.get("text") or "",
+        "age_label": post.get("age_label") or "",
+        "posted_at": (now - timedelta(days=days)).isoformat(timespec="seconds")
+        if days is not None
+        else "",
+        "reactions": post.get("reactions"),
+        "comments": post.get("comments"),
+        "images": post.get("images") or [],
+        "repost": post.get("repost") or "",
     }
