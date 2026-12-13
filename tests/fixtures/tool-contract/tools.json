@@ -769,6 +769,112 @@
     "_meta": {
       "fastmcp": {
         "tags": [
+          "msgkit"
+        ]
+      }
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "openWorldHint": true
+    },
+    "description": "Like the newest posts of the people you follow and/or your 1st connections.\n\nOne page load: LinkedIn's post search, posted by \"following\" and/or \"first\", newest first. Reads the\nposts on the page, presses Like on each one that is not liked yet (never a post by a ``blacklist``\nauthor), waits 60 / likes_per_min seconds after each, and scrolls for more. Stops at ``max_likes``,\nafter ``max_seconds``, or when six scrolls load no new post. A like is counted only after the\nbutton's label changed.\n\nReturns {url, likes: [{liked_at, author, author_url, headline, degree, post_url, text, posted_at, age_label,\nreactions, comments, images, repost}], seen, already_liked, skipped_blacklisted, skipped_keys,\nskipped_filtered, skipped_by, failed, stopped_reason, seconds}. stopped_reason: max_likes, limit, end, or\nempty (the page showed no posts: not signed in, blocked, or no results; empty_text holds what the\npage said).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "blacklist": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Authors never liked, as \"in/<slug>\" or \"company/<slug>\" (any case)."
+        },
+        "dry_run": {
+          "default": false,
+          "description": "Read the posts and report what would be liked; press nothing.",
+          "type": "boolean"
+        },
+        "first": {
+          "default": false,
+          "description": "Posts from your 1st connections.",
+          "type": "boolean"
+        },
+        "following": {
+          "default": true,
+          "description": "Posts from people and pages you follow.",
+          "type": "boolean"
+        },
+        "like_company_posts": {
+          "default": false,
+          "description": "Like posts by company pages too.",
+          "type": "boolean"
+        },
+        "like_plain_reposts": {
+          "default": false,
+          "description": "Like a repost that carries no words of the reposter's own.",
+          "type": "boolean"
+        },
+        "likes_per_min": {
+          "default": 4,
+          "maximum": 10,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_age_days": {
+          "default": 0,
+          "description": "Leave out older posts. 0: any age.",
+          "maximum": 365,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_likes": {
+          "default": 40,
+          "maximum": 200,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_seconds": {
+          "default": 1500,
+          "maximum": 3000,
+          "minimum": 30,
+          "type": "integer"
+        },
+        "skip_words": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Leave out a post whose text contains any of these (any case)."
+        }
+      },
+      "type": "object"
+    },
+    "name": "msgkit_autolike",
+    "outputSchema": {
+      "additionalProperties": true,
+      "type": "object"
+    },
+    "title": "msgkit: Auto Like"
+  },
+  {
+    "_meta": {
+      "fastmcp": {
+        "tags": [
           "company",
           "msgkit"
         ]
@@ -973,50 +1079,6 @@
     "title": "msgkit: Idle Like a Reader"
   },
   {
-    "name": "msgkit_inbox",
-    "title": "msgkit: Inbox (read-only)",
-    "description": "Read this account's own Focused inbox: 1:1 conversations active after since_ms, newest\nfirst, each with its latest messages. GET requests only; sends nothing and types nothing.\nOpening the messaging page may mark its top conversation as read.\n\nReturns {stopped_reason, detail, next_cursor, newest_activity_ms, requests_made,\nconversations: [{urn, url, unread, last_activity_ms,\nperson: {urn, name, headline, profile_url}, messages: [{t, from_me, text}]}]}.\nstopped_reason is \"since\" or \"end\" (complete), \"limit\" or \"time\" (continue from\nnext_cursor), or \"blocked\", \"stale_query\", \"error\", \"empty\", \"no_mailbox\" (failed).",
-    "inputSchema": {
-      "properties": {
-        "since_ms": {
-          "default": 0,
-          "minimum": 0,
-          "type": "integer"
-        },
-        "cursor": {
-          "default": "",
-          "type": "string"
-        },
-        "max_list_pages": {
-          "default": 5,
-          "maximum": 5,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "max_histories": {
-          "default": 40,
-          "maximum": 40,
-          "minimum": 0,
-          "type": "integer"
-        },
-        "max_seconds": {
-          "default": 300,
-          "maximum": 300,
-          "minimum": 1,
-          "type": "integer"
-        }
-      },
-      "type": "object",
-      "additionalProperties": false
-    },
-    "outputSchema": {
-      "type": "object",
-      "additionalProperties": true
-    },
-    "annotations": {
-      "readOnlyHint": true,
-      "openWorldHint": true
-    },
     "_meta": {
       "fastmcp": {
         "tags": [
@@ -1024,7 +1086,55 @@
           "person"
         ]
       }
-    }
+    },
+    "annotations": {
+      "openWorldHint": true,
+      "readOnlyHint": true
+    },
+    "description": "Read this account's own Focused inbox: 1:1 conversations active after since_ms, newest\nfirst, each with its latest messages. GET requests only; sends nothing and types nothing.\nOpening the messaging page may mark its top conversation as read.\n\nReturns {stopped_reason, detail, next_cursor, newest_activity_ms, requests_made,\nconversations: [{urn, url, unread, last_activity_ms,\nperson: {urn, name, headline, profile_url}, messages: [{t, from_me, text}]}]}.\nstopped_reason is \"since\" or \"end\" (complete), \"limit\" or \"time\" (continue from\nnext_cursor), or \"blocked\", \"stale_query\", \"error\", \"empty\", \"no_mailbox\" (failed).\n\nWith conversation_urn (a urn an earlier call returned), only that conversation's latest\nmessages are read, as {urn, messages}; the other arguments are ignored.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "conversation_urn": {
+          "default": "",
+          "type": "string"
+        },
+        "cursor": {
+          "default": "",
+          "type": "string"
+        },
+        "max_histories": {
+          "default": 40,
+          "maximum": 40,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_list_pages": {
+          "default": 5,
+          "maximum": 5,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_seconds": {
+          "default": 300,
+          "maximum": 300,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "since_ms": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "name": "msgkit_inbox",
+    "outputSchema": {
+      "additionalProperties": true,
+      "type": "object"
+    },
+    "title": "msgkit: Inbox (read-only)"
   },
   {
     "_meta": {
