@@ -331,6 +331,27 @@ class TestSend:
         )
         assert result["status"] == "sent"
 
+    async def test_a_multi_line_message_is_written_over_the_placeholder(
+        self, dom_page
+    ):
+        # The empty editor is one paragraph carrying data-placeholder. Chrome
+        # copies it onto every line insertText creates, and Tiptap removes it
+        # only afterwards, so the read-back in the same instant still sees it.
+        placeholder = """
+          const ed = document.getElementById('editor');
+          ed.innerHTML = '<p class="aoxjy1" data-placeholder="Write a message"><br></p>';
+          new MutationObserver(() => {
+            const lines = ed.querySelectorAll('p');
+            if (lines.length > 1) lines.forEach(p => p.removeAttribute('data-placeholder'));
+          }).observe(ed, {childList: true, subtree: true});
+        """
+        result = await _send(
+            dom_page,
+            _page(sender_script=placeholder),
+            message="line one\n\nline two\nline three",
+        )
+        assert result["status"] == "sent"
+
     async def test_a_paragraph_with_another_attribute_is_still_refused(
         self, dom_page
     ):

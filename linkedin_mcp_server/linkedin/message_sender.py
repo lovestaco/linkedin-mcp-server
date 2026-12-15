@@ -495,9 +495,15 @@ _MESSAGE_EDITOR_LINES_JS = r"""
                 paragraph.tagName !== 'P' ||
                 // LinkedIn's Tiptap editor puts a generated class on every
                 // paragraph it holds (seen in December 2026, class="aoxjy1").
-                // A class does not change what the paragraph says; any other
-                // attribute (style, data-*, id) still stops the match.
-                Array.from(paragraph.attributes).some(attr => attr.name !== 'class')
+                // The empty editor's paragraph also carries data-placeholder,
+                // which Chrome copies onto every line insertText creates.
+                // Tiptap removes it only later, after this same-instant
+                // read-back. Neither changes what the paragraph says; any
+                // other attribute (style, other data-*, id) still stops the
+                // match.
+                Array.from(paragraph.attributes).some(
+                    attr => !['class', 'data-placeholder'].includes(attr.name)
+                )
             ) {
                 return null;
             }
