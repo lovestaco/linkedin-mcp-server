@@ -50,6 +50,10 @@ logger = logging.getLogger(__name__)
 # enters the password. LinkedIn's login page has no stable id or name on the box
 # and holds a hidden second copy of the form.
 LOGIN_EMAIL_ENV = "LINKEDIN_LOGIN_EMAIL"
+# msgkit: set only for a profile whose sign-in the team saved; then the form is
+# filled and sent once, and the person only answers a check if LinkedIn asks.
+LOGIN_PASSWORD_ENV = "LINKEDIN_LOGIN_PASSWORD"
+_LOGIN_PASSWORD_SELECTOR = 'input[autocomplete="current-password"] >> visible=true'
 _LOGIN_EMAIL_SELECTOR = 'input[autocomplete^="username"] >> visible=true'
 
 _PEER_SIGNED_IN = "   Another client already signed in; using its session."
@@ -300,6 +304,25 @@ async def prefill_login_email(page: Page) -> bool:
     return True
 
 
+async def submit_saved_password(page: Page) -> bool:
+    """Type the saved password and press Enter, if one is given.
+
+    Sent once: a refused password stays on the page for the person, because
+    repeated attempts are what gets an account locked. Never logged.
+    """
+    password = os.environ.get(LOGIN_PASSWORD_ENV, "")
+    if not password:
+        return False
+    try:
+        box = page.locator(_LOGIN_PASSWORD_SELECTOR).first
+        await box.fill(password, timeout=5000)
+        await box.press("Enter", timeout=5000)
+    except PlaywrightError:
+        logger.info("Could not fill the saved password; type it in the window")
+        return False
+    return True
+
+
 async def _run_login(
     manager: BrowserManager,
     cookie_path: Path,
@@ -330,7 +353,8 @@ async def _run_login(
                 await asyncio.sleep(2)
                 if await resolve_remember_me_prompt(browser.page):
                     break
-            await prefill_login_email(browser.page)
+            if await prefill_login_email(browser.page):
+                await submit_saved_password(browser.page)
 
             # Wait for manual login completion. The budget comes from
             # LOGIN_TIMEOUT (config.browser.login_timeout_seconds); 0 = unlimited.
