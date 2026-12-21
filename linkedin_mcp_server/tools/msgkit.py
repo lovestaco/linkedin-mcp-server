@@ -1417,6 +1417,71 @@ def register_msgkit_tools(
 
     @mcp.tool(
         timeout=tool_timeout,
+        title="msgkit: Like Post",
+        annotations={"destructiveHint": True, "openWorldHint": True},
+        tags={"person", "msgkit"},
+    )
+    @tool_errors
+    async def msgkit_like_post(
+        post_url: str,
+        ctx: Context,
+        dry_run: Annotated[
+            bool, Field(description="Open the post and report its Like button; like nothing.")
+        ] = False,
+    ) -> dict[str, Any]:
+        """
+        Open one post by its link and press Like on it (the post itself, never a comment).
+
+        One page load. The link is a linkedin.com/posts/..., /feed/update/... or an
+        lnkd.in short link. The post's Like is the first "Reaction button state:" button
+        on the page; the click is checked by the button's label changing.
+
+        Returns {url, status, message, post_url, liked}. Statuses: liked, already_liked
+        (nothing pressed), not_found (no Like button on the page), would_like (dry_run),
+        failed (the button did not change: do not assume it was liked).
+        """
+        url = (post_url or "").strip()
+        if not re.match(r"^https://(www\.linkedin\.com/(posts|feed/update)/|lnkd\.in/)", url):
+            raise ValueError("post_url must be a linkedin.com/posts/, /feed/update/ or lnkd.in link")
+        extractor = await get_ready_extractor(ctx, tool_name="msgkit_like_post")
+        out: dict[str, Any] = {
+            "url": url, "status": "not_found", "message": "", "post_url": None, "liked": False,
+        }
+        session = await _open(extractor, url)
+        page = session.page
+        btn_sel = 'button[aria-label^="Reaction button state:"]'
+        try:
+            await page.wait_for_selector(btn_sel, timeout=15000)
+        except Exception:
+            out["message"] = "No Like button on the page (deleted post, or not shown to this account)."
+            return out
+        out["post_url"] = page.url
+        await _pause(1.0, 2.0)
+        btn = page.locator(btn_sel).first
+        before = await btn.get_attribute("aria-label") or ""
+        if not before.endswith("no reaction"):
+            out.update(status="already_liked", message="Already reacted to this post.")
+            return out
+        if dry_run:
+            out.update(status="would_like", message="Would like it.")
+            return out
+        try:
+            await btn.scroll_into_view_if_needed(timeout=5000)
+            await _pause(1.2, 2.5)
+            await btn.click(timeout=5000)
+            await _pause(1.2, 2.0)
+            label = await btn.get_attribute("aria-label") or ""
+        except Exception as e:
+            out.update(status="failed", message=f"Like click failed: {type(e).__name__}: {str(e)[:150]}")
+            return out
+        if label and not label.endswith("no reaction"):
+            out.update(status="liked", liked=True, message="Liked.")
+        else:
+            out.update(status="failed", message="The Like button did not change after the click.")
+        return out
+
+    @mcp.tool(
+        timeout=tool_timeout,
         title="msgkit: Like Recent Post",
         annotations={"destructiveHint": True, "openWorldHint": True},
         tags={"person", "msgkit"},
