@@ -1208,6 +1208,44 @@
       "destructiveHint": true,
       "openWorldHint": true
     },
+    "description": "Open one post by its link and press Like on it (the post itself, never a comment).\n\nOne page load. The link is a linkedin.com/posts/..., /feed/update/... or an\nlnkd.in short link. The post's Like is the first \"Reaction button state:\" button\non the page; the click is checked by the button's label changing.\n\nReturns {url, status, message, post_url, liked}. Statuses: liked, already_liked\n(nothing pressed), not_found (no Like button on the page), would_like (dry_run),\nfailed (the button did not change: do not assume it was liked).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "dry_run": {
+          "default": false,
+          "description": "Open the post and report its Like button; like nothing.",
+          "type": "boolean"
+        },
+        "post_url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "post_url"
+      ],
+      "type": "object"
+    },
+    "name": "msgkit_like_post",
+    "outputSchema": {
+      "additionalProperties": true,
+      "type": "object"
+    },
+    "title": "msgkit: Like Post"
+  },
+  {
+    "_meta": {
+      "fastmcp": {
+        "tags": [
+          "msgkit",
+          "person"
+        ]
+      }
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "openWorldHint": true
+    },
     "description": "Like the first own post on the person's activity page (never a repost), to warm\nthem up before a connection request. Any age, unless ``max_age_days`` is set.\n\nOne page load: /in/<user>/recent-activity/all/. Looks at the first few\ncards, skips reposts (cards led by \"<name> reposted this\", or with a second\nauthor's header), then presses Like on the first one left and checks the\nbutton changed.\n\nReturns {url, status, message, post_url, age, liked}. Statuses: liked,\nalready_liked (nothing pressed), no_recent_post, would_like (dry_run),\nfailed (the button did not change: do not assume it was liked).",
     "inputSchema": {
       "additionalProperties": false,
