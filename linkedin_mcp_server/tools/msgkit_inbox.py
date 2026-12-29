@@ -403,7 +403,7 @@ def register_inbox_tool(
             try:
                 # leave the messaging page: its live updates would keep running and mark things read
                 await page.goto("about:blank")
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
 
 

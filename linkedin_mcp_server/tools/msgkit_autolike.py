@@ -311,7 +311,7 @@ async def run_autolike(
             text = ""
             try:
                 text = (await page.evaluate(PAGE_TEXT_JS)) or ""
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
             return result("empty", empty_text=text[:600])
         await pause(1.0, 1.0)
@@ -376,7 +376,7 @@ async def run_autolike(
                 urn = await page.evaluate(POST_URN_JS, pid, isolated_context=False)
                 if urn:
                     post_url = f"https://www.linkedin.com/feed/update/{urn}/"
-            except Exception:
+            except Exception:  # noqa: BLE001
                 post_url = ""
             btn = page.locator(
                 f'[data-msgkit-al="{pid}"] button[aria-label^="Reaction button state:"]'
@@ -384,7 +384,7 @@ async def run_autolike(
             await btn.click(timeout=5000)
             await pause(0.8, 1.4)
             after = await page.evaluate(LABEL_JS, pid)
-        except Exception:
+        except Exception:  # noqa: BLE001
             failed += 1
             await pause(gap * 0.85, gap * 1.2)
             continue

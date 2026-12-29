@@ -152,7 +152,7 @@ async def list_connections(
         text = ""
         try:
             text = (await page.evaluate(PAGE_TEXT_JS)) or ""
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         return {
             "rows": [],

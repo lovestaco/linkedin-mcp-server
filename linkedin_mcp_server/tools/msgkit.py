@@ -607,7 +607,7 @@ async def _open(extractor: Any, url: str) -> Any:
     await session.check_rate_limit()
     try:
         await session.page.wait_for_selector("main", timeout=15000)
-    except Exception:
+    except Exception:  # noqa: BLE001
         pass
     await session.dismiss_modal()
     return session
@@ -638,21 +638,21 @@ _MESSAGE_URL_JS = r"""() => {
 async def _message_url(page: Any) -> str | None:
     try:
         return await page.evaluate(_MESSAGE_URL_JS)
-    except Exception:  # never lose the posts over the message link
+    except Exception:  # noqa: BLE001  # never lose the posts over the message link
         return None
 
 
 async def _followers(page: Any) -> str | None:
     try:
         return await page.evaluate(_FOLLOWERS_JS)
-    except Exception:  # never lose the posts over the follower count
+    except Exception:  # noqa: BLE001  # never lose the posts over the follower count
         return None
 
 
 async def _connect_control(page: Any, mode: str = "top") -> dict[str, Any]:
     try:
         return await page.evaluate(_CONNECT_JS, mode) or {"found": False}
-    except Exception:
+    except Exception:  # noqa: BLE001
         return {"found": False}
 
 
@@ -678,7 +678,7 @@ _CONNECT_DIAG_JS = r"""() => {
 async def _connect_diag(page: Any) -> str:
     try:
         return str(await page.evaluate(_CONNECT_DIAG_JS))[:700]
-    except Exception:
+    except Exception:  # noqa: BLE001
         return "diag unavailable"
 
 
@@ -699,7 +699,7 @@ async def _open_more_for_connect(page: Any, conn: Any) -> dict[str, Any]:
             await act()
             clicked = name
             break
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             errors.append(f"{name}:{type(exc).__name__}")
     if clicked is None:
         return {"found": False, "more": "click failed " + ",".join(errors)}
@@ -797,7 +797,7 @@ async def _invite_dialog_open(page: Any, conn: Any, timeout_s: float = 5.0) -> b
                 timeout=300
             ):
                 return True
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         await asyncio.sleep(0.3)
     return False
@@ -810,7 +810,7 @@ async def _dialog_closed_within(page: Any, seconds: float) -> bool:
         try:
             if not await page.evaluate(_DIALOG_OPEN_JS):
                 return True
-        except Exception:
+        except Exception:  # noqa: BLE001
             return True
     return False
 
@@ -835,7 +835,7 @@ async def _send_without_note(page: Any, trace: list[str]) -> tuple[bool, str | N
     for _ in range(16):  # the dialog may still be rendering: wait up to ~8 s
         try:
             tagged = await page.evaluate(_TAG_SEND_JS)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             trace.append(f"tag failed: {exc}")
             return False, None
         if tagged.get("withdraw"):
@@ -859,7 +859,7 @@ async def _send_without_note(page: Any, trace: list[str]) -> tuple[bool, str | N
     if not tagged.get("found"):
         try:
             seen = await page.evaluate(_DIALOG_DIAG_JS)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             seen = f"diag failed: {exc}"
         trace.append(f"send button not found; page has: {seen}")
         return False, None
@@ -886,7 +886,7 @@ async def _send_without_note(page: Any, trace: list[str]) -> tuple[bool, str | N
     for name, act in steps:
         try:
             await act()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             trace.append(f"{name} raised {type(exc).__name__}")
             continue
         if await _dialog_closed_within(page, 5.0):
@@ -897,7 +897,7 @@ async def _send_without_note(page: Any, trace: list[str]) -> tuple[bool, str | N
         again = await page.evaluate(_TAG_SEND_JS)
         if again.get("says"):
             trace.append(f"dialog says: {str(again['says'])[:200]}")
-    except Exception:
+    except Exception:  # noqa: BLE001
         pass
     return False, None
 
@@ -913,7 +913,7 @@ def _says_sent(text: str) -> bool:
 async def _page_notices(page: Any) -> list[str]:
     try:
         return list(await page.evaluate(_NOTICES_JS) or [])
-    except Exception:
+    except Exception:  # noqa: BLE001
         return []
 
 
@@ -965,14 +965,14 @@ async def _copy_card_links(page: Any, posts: list[dict[str, Any]]) -> list[str]:
             else:
                 errors.append(f"card {i}: nothing copied")
                 stop = f"card {i} never gave its link"
-        except Exception as e:  # one stubborn card must not lose the rest
+        except Exception as e:  # noqa: BLE001  # one stubborn card must not lose the rest
             errors.append(f"card {i}: {type(e).__name__}: {str(e)[:120]}")
             if clicked:
                 # The click may have gone through: its link could still come.
                 stop = f"card {i} never gave its link"
             try:
                 await page.keyboard.press("Escape")
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
         await _pause(0.8, 2.0)
     return errors
@@ -1029,7 +1029,7 @@ def register_msgkit_tools(
 
         try:
             await page.wait_for_selector(_CARD, timeout=12000)
-        except Exception:
+        except Exception:  # noqa: BLE001
             text = await page.evaluate(
                 "() => (document.querySelector('main')||{}).innerText || ''"
             )
@@ -1205,7 +1205,7 @@ def register_msgkit_tools(
         info.update(await _read_people_list(page, max_people, float(max_seconds)))
         try:  # back to the top, as a reader would leave it
             await page.evaluate(_SCROLL_LIST_JS, -10**7)
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         return info
 
@@ -1264,7 +1264,7 @@ def register_msgkit_tools(
                     moves += 1
                 # else: just keep reading
             except (
-                Exception
+                Exception  # noqa: BLE001
             ):  # a detached page or closed overlay: stop moving, keep waiting
                 await rest(deadline - loop.time(), deadline - loop.time())
                 break
@@ -1325,7 +1325,7 @@ def register_msgkit_tools(
                 "() => Array.from(document.querySelectorAll('p')).some(p => (p.innerText || '').trim().startsWith('Connected on '))",
                 timeout=20000,
             )
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass  # list_connections reports an empty first read as stopped_reason "empty"
         out = await list_connections(
             page,
@@ -1364,7 +1364,7 @@ def register_msgkit_tools(
         await _pause(1.5, 3.0)
         try:
             prof = await session.page.evaluate(_DM_PROFILE_JS)
-        except Exception:
+        except Exception:  # noqa: BLE001
             prof = {"ok": False}
         out: dict[str, Any] = {
             "url": url,
@@ -1393,7 +1393,7 @@ def register_msgkit_tools(
             await asyncio.sleep(0.5)
             try:
                 info = await session.page.evaluate(_DM_THREAD_JS)
-            except Exception:
+            except Exception:  # noqa: BLE001
                 info = {}
             if info.get("events"):
                 break
@@ -1452,7 +1452,7 @@ def register_msgkit_tools(
         btn_sel = 'button[aria-label^="Reaction button state:"]'
         try:
             await page.wait_for_selector(btn_sel, timeout=15000)
-        except Exception:
+        except Exception:  # noqa: BLE001
             out["message"] = "No Like button on the page (deleted post, or not shown to this account)."
             return out
         out["post_url"] = page.url
@@ -1471,7 +1471,7 @@ def register_msgkit_tools(
             await btn.click(timeout=5000)
             await _pause(1.2, 2.0)
             label = await btn.get_attribute("aria-label") or ""
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             out.update(status="failed", message=f"Like click failed: {type(e).__name__}: {str(e)[:150]}")
             return out
         if label and not label.endswith("no reaction"):
@@ -1521,7 +1521,7 @@ def register_msgkit_tools(
         page = session.page
         try:
             await page.wait_for_selector(_CARD, timeout=12000)
-        except Exception:
+        except Exception:  # noqa: BLE001
             out["message"] = "No activity cards on the page."
             return out
         await _pause(1.0, 2.0)
@@ -1545,7 +1545,7 @@ def register_msgkit_tools(
             await btn.click(timeout=5000)
             await _pause(1.2, 2.0)
             label = await btn.get_attribute("aria-label") or ""
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             out.update(status="failed", message=f"Like click failed: {type(e).__name__}: {str(e)[:150]}")
             return out
         if label and not label.endswith("no reaction"):
@@ -1560,11 +1560,11 @@ def register_msgkit_tools(
                     await _pause(0.5, 1.0)
                     copied = await page.evaluate(_TAKE_COPIED_JS, isolated_context=False)
                     out["share_url"] = copied[-1] if copied else None
-                except Exception as e:
+                except Exception as e:  # noqa: BLE001
                     out["message"] = f"Liked; could not copy the post link: {type(e).__name__}"
                     try:
                         await page.keyboard.press("Escape")
-                    except Exception:
+                    except Exception:  # noqa: BLE001
                         pass
         else:
             out.update(status="failed", message="The Like button did not change after the click.")
@@ -1703,7 +1703,7 @@ def register_msgkit_tools(
         await _pause(1.5, 3.0)
         try:
             raw = await session.page.evaluate(_PROFILE_JS)
-        except Exception:
+        except Exception:  # noqa: BLE001
             raw = {}
         fields = build_fields(raw or {})
         out["fields"] = fields
