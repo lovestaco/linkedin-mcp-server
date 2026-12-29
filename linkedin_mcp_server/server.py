@@ -389,7 +389,7 @@ def create_mcp_server(
                     "status": "success",
                     "message": "Successfully closed the browser session and cleaned up resources",
                 }
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 raise_tool_error(e, "close_session")  # NoReturn
 
         @mcp.tool(
@@ -410,7 +410,7 @@ def create_mcp_server(
             """
             try:
                 return session_status()
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 raise_tool_error(e, "get_session_status")  # NoReturn
 
     # The Docker image's Direct server only, the check `docker_auth_remedy` makes
