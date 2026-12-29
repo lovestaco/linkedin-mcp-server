@@ -19,6 +19,7 @@ from linkedin_mcp_server.dependencies import get_ready_extractor, tool_errors
 from linkedin_mcp_server.linkedin.contracts import (
     SEND_INTERRUPTED_WARNING,
     before_the_reply_deadline,
+    refuse_an_invalid_attachment,
     refuse_an_invalid_message,
     refuse_an_invalid_reply,
 )
@@ -282,6 +283,7 @@ def register_messaging_tools(
         ctx: Context,
         profile_urn: str | None = None,
         compose_url: str | None = None,
+        attachment_path: str | None = None,
     ) -> dict[str, Any]:
         """
         Compose and send a new message to a LinkedIn user.
@@ -330,6 +332,10 @@ def register_messaging_tools(
                 person. Used only together with profile_urn and only when every recipient
                 value in it equals that URN; then the profile page is skipped. Otherwise it
                 is ignored and the profile page is used.
+            attachment_path: Optional full path, on the machine running this server, of a
+                PDF of at most 5 MB to send with the message. It is uploaded before any text
+                is typed; ``attachment_failed`` means nothing was sent. On ``sent``,
+                ``attachment_sent`` says whether the file was then seen in the conversation.
 
         Returns:
             Dict with url, status, message, recipient_selected, sent, and
@@ -354,6 +360,9 @@ def register_messaging_tools(
         refusal = refuse_an_invalid_message(linkedin_username, message)
         if refusal is not None:
             return refusal
+        refusal = refuse_an_invalid_attachment(linkedin_username, attachment_path)
+        if refusal is not None:
+            return refusal
         linkedin_username = normalize_person_identifier(linkedin_username)
         if profile_urn is not None:
             profile_urn = normalize_profile_urn(profile_urn)
@@ -372,6 +381,7 @@ def register_messaging_tools(
             confirm_send=confirm_send,
             profile_urn=profile_urn,
             compose_url=compose_url,
+            attachment_path=attachment_path,
         )
 
         try:

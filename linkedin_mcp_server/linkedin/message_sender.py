@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from functools import partial
 import logging
 import math
+from pathlib import Path
 import re
 import time
 from typing import Any, Literal
@@ -176,6 +177,8 @@ _PROFILE_MESSAGE_TARGET_TIMEOUT_MS = 1_000
 _SEND_PROFILE_MESSAGE_TARGET_TIMEOUT_MS = 10_000
 _MESSAGE_SUBMIT_READY_TIMEOUT_MS = 1_000
 _MESSAGE_CLEANUP_TIMEOUT_SECONDS = 1.0
+_ATTACHMENT_UPLOAD_TIMEOUT_MS = 30_000
+_ATTACHMENT_SEEN_TIMEOUT_SECONDS = 10.0
 # A send that may already have left has to answer (#889). FastMCP runs a tool
 # inside `anyio.fail_after()`, and a deadline landing after the click discards
 # whatever the send would have returned, so the work after dispatch stops this
@@ -546,7 +549,11 @@ _MESSAGE_EDITOR_LINES_JS = r"""
 # future layout places outside the pair is not seen.
 _MESSAGE_BODY_JS = r"""
     const messageBody = (item, requireVisible = true) => {
-        const paragraphs = item.querySelectorAll('p');
+        // A sent file is a <button> card in the same item, with a <p> each for
+        // its name and size (measured live, December 2026). It is not the text.
+        const paragraphs = Array.from(item.querySelectorAll('p')).filter(
+            paragraph => !paragraph.closest('button')
+        );
         if (paragraphs.length !== 1) return null;
         const body = paragraphs[0];
         const parent = body.parentElement;
@@ -1732,6 +1739,49 @@ def _profile_urn_from_compose_url(value: str, *, base: str | None = None) -> str
     return identifiers.pop()
 
 
+# The composer's own file input that takes PDFs (measured live, December 2026:
+# one input for images, one whose accept list names .pdf). Never one elsewhere.
+_ATTACHMENT_INPUT_JS = (
+    "(arg) => {"
+    + _MESSAGE_COMPOSER_INSPECT_JS
+    + """
+        const state = inspect(arg);
+        if (state.status !== 'valid' || !state.empty) return null;
+        const inputs = Array.from(
+            state.localScope.querySelectorAll('input[type="file"]')
+        ).filter(input => !input.disabled && (input.accept || '')
+            .toLowerCase().split(',').map(kind => kind.trim()).includes('.pdf'));
+        return inputs.length === 1 ? inputs[0] : null;
+    }"""
+)
+
+# Uploaded: the composer names the file, and Send is on although no text is
+# typed. An empty composer without an attachment keeps Send off.
+_ATTACHMENT_READY_JS = (
+    "(arg) => {"
+    + _MESSAGE_COMPOSER_INSPECT_JS
+    + """
+        const state = inspect(arg);
+        if (state.status !== 'valid' || !state.empty || state.buttons.length !== 1) {
+            return false;
+        }
+        const button = state.buttons[0];
+        return (state.localScope.innerText || '').includes(arg.fileName) &&
+            !button.disabled &&
+            (button.getAttribute('aria-disabled') || '').toLowerCase() !== 'true';
+    }"""
+)
+
+_ATTACHMENT_COUNT_JS = """
+    const named = fileName => Array.from(document.querySelectorAll(
+        '[data-view-name="message-list-item"], [role="listitem"]'
+    )).filter(item =>
+        item.getClientRects().length && (item.innerText || '').includes(fileName) &&
+        !item.querySelector('[data-view-name="message-list-item"], [role="listitem"]')
+    ).length;
+"""
+
+
 def _send_budget_deadline() -> float:
     """When the work after dispatch has to stop, on the event loop's clock."""
     deadline = anyio.current_effective_deadline()
@@ -2278,6 +2328,7 @@ class MessageSender:
         confirm_send: bool,
         profile_urn: str | None = None,
         compose_url: str | None = None,
+        attachment_path: str | None = None,
     ) -> dict[str, Any]:
         """Compose and send a new message with explicit confirmation gating.
 
@@ -2294,8 +2345,14 @@ class MessageSender:
             confirm_send: Must be True to actually send (False does a dry run).
             profile_urn: Optional profile URN (e.g. ACoAAB...) to verify against
                 the recipient resolved from the loaded profile snapshot.
+            attachment_path: Optional full path of a PDF sent with the message.
         """
         refusal = contracts.refuse_an_invalid_message(linkedin_username, message)
+        if refusal is not None:
+            return refusal
+        refusal = contracts.refuse_an_invalid_attachment(
+            linkedin_username, attachment_path
+        )
         if refusal is not None:
             return refusal
         # Every later step writes, compares and cleans up this one text, so
@@ -2436,6 +2493,7 @@ class MessageSender:
             target=target,
             expected_route=expected_route,
             budget_deadline=budget_deadline,
+            attachment=Path(attachment_path) if attachment_path else None,
         )
 
     async def _submit_to_verified_composer(
@@ -2446,6 +2504,7 @@ class MessageSender:
         expected_route: str,
         budget_deadline: float = math.inf,
         respond: Callable[..., dict[str, Any]] | None = None,
+        attachment: Path | None = None,
     ) -> dict[str, Any]:
         """Type into the verified composer, submit once and confirm the send.
 
@@ -2492,6 +2551,24 @@ class MessageSender:
                 "send_unavailable",
                 "The local submit path was missing or ambiguous.",
             )
+
+        attachments_before = 0
+        if attachment is not None:
+            # Before any text, so a failed upload leaves nothing to submit.
+            before = await self._attach_file(attachment, target=target)
+            if self._page.url != expected_route:
+                return respond(
+                    self._page.url,
+                    "recipient_resolution_failed",
+                    "The messaging URL changed while the file was attached.",
+                )
+            if before is None:
+                return respond(
+                    self._page.url,
+                    "attachment_failed",
+                    "The file could not be attached. Nothing was sent.",
+                )
+            attachments_before = before
 
         may_have_submitted = False
         try:
@@ -2630,7 +2707,7 @@ class MessageSender:
                             if isinstance(target, _ProfileMessageTarget)
                             else {}
                         )
-                        return respond(
+                        result = respond(
                             self._page.url,
                             "sent",
                             "Message submitted and confirmed in the conversation UI.",
@@ -2638,6 +2715,15 @@ class MessageSender:
                             retry_safe=False,
                             **thread,
                         )
+                        if attachment is not None:
+                            # The text is confirmed, so this answer stays
+                            # "sent" whether or not the file can be seen.
+                            result["attachment_sent"] = await self._attachment_seen(
+                                attachment.name,
+                                before=attachments_before,
+                                budget_deadline=budget_deadline,
+                            )
+                        return result
 
                     # Reached only when the budget ran out.
                     logger.debug("Message send reached its deadline unconfirmed")
@@ -2686,6 +2772,69 @@ class MessageSender:
             if may_have_submitted:
                 logger.warning(contracts.SEND_INTERRUPTED_WARNING)
             raise
+
+    async def _attach_file(
+        self, attachment: Path, *, target: _MessageTarget
+    ) -> int | None:
+        """Upload one file into the verified, empty composer.
+
+        Returns how many messages already name this file, for the check after
+        the send, or None when the upload was not seen to finish.
+        """
+        argument = {
+            **self._message_target_argument(target),
+            "fileName": attachment.name,
+        }
+        handle = None
+        try:
+            before = await self._page.evaluate(
+                "fileName => {" + _ATTACHMENT_COUNT_JS + "return named(fileName);}",
+                attachment.name,
+            )
+            handle = await self._page.evaluate_handle(_ATTACHMENT_INPUT_JS, argument)
+            file_input = handle.as_element()
+            if file_input is None:
+                logger.debug("The composer has no single file input for PDFs")
+                return None
+            await file_input.set_input_files(str(attachment))
+            await self._page.wait_for_function(
+                _ATTACHMENT_READY_JS,
+                arg=argument,
+                timeout=_ATTACHMENT_UPLOAD_TIMEOUT_MS,
+            )
+        except Exception:
+            logger.debug("Could not attach the file", exc_info=True)
+            return None
+        finally:
+            if handle is not None:
+                await self._dispose_confirmation_snapshot(handle, math.inf)
+        return before if isinstance(before, int) else None
+
+    async def _attachment_seen(
+        self, file_name: str, *, before: int, budget_deadline: float
+    ) -> bool:
+        """Whether one more message names the file than before the send."""
+        # Ends ahead of the send budget, whose end would turn a confirmed send
+        # into an unconfirmed one.
+        limit = min(
+            _ATTACHMENT_SEEN_TIMEOUT_SECONDS,
+            (budget_deadline - anyio.current_time()) / 2,
+        )
+        if limit <= 0:
+            return False
+        with anyio.move_on_after(limit):
+            try:
+                handle = await self._page.wait_for_function(
+                    "arg => {"
+                    + _ATTACHMENT_COUNT_JS
+                    + "return named(arg.fileName) > arg.before;}",
+                    arg={"fileName": file_name, "before": before},
+                )
+                await handle.dispose()
+                return True
+            except Exception:
+                logger.debug("The sent file was not seen", exc_info=True)
+        return False
 
     async def _read_thread_participant(self) -> str | None:
         """Best-effort name from the open thread's title, for the answer only."""

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 
@@ -265,6 +266,43 @@ def refuse_an_invalid_message(
     return message_action_result(
         person_profile_url(normalize_person_identifier(linkedin_username), "/"),
         "invalid_message",
+        reason,
+    )
+
+
+ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024
+
+
+def _invalid_attachment_reason(attachment_path: str) -> str | None:
+    """Say why this local file cannot go with a message. Only small PDFs can."""
+    path = Path(attachment_path)
+    if not path.is_absolute() or path.suffix.lower() != ".pdf":
+        return "The attachment must be the full path of a .pdf file."
+    try:
+        if not path.is_file():
+            return "The attachment file does not exist."
+        if path.stat().st_size > ATTACHMENT_MAX_BYTES:
+            return "The attachment is larger than 5 MB."
+        with path.open("rb") as file:
+            if file.read(5) != b"%PDF-":
+                return "The attachment is not a PDF."
+    except OSError:
+        return "The attachment file could not be read."
+    return None
+
+
+def refuse_an_invalid_attachment(
+    linkedin_username: str, attachment_path: str | None
+) -> dict[str, Any] | None:
+    """Return the browser-free refusal for a file that cannot be attached."""
+    if attachment_path is None:
+        return None
+    reason = _invalid_attachment_reason(attachment_path)
+    if reason is None:
+        return None
+    return message_action_result(
+        person_profile_url(normalize_person_identifier(linkedin_username), "/"),
+        "invalid_attachment",
         reason,
     )
 
