@@ -179,6 +179,8 @@ _MESSAGE_SUBMIT_READY_TIMEOUT_MS = 1_000
 _MESSAGE_CLEANUP_TIMEOUT_SECONDS = 1.0
 _ATTACHMENT_UPLOAD_TIMEOUT_MS = 30_000
 _ATTACHMENT_SEEN_TIMEOUT_SECONDS = 10.0
+# LinkedIn shows a message with a file later than plain text: the page default (5 s) was too short.
+_ATTACHMENT_CONFIRM_TIMEOUT_MS = 25_000
 # A send that may already have left has to answer (#889). FastMCP runs a tool
 # inside `anyio.fail_after()`, and a deadline landing after the click discards
 # whatever the send would have returned, so the work after dispatch stops this
@@ -2217,6 +2219,7 @@ class MessageSender:
         owner: Any,
         confirmation: str,
         reply_deadline: float = math.inf,
+        timeout_ms: int | None = None,
     ) -> _SendConfirmation | None:
         """Wait for LinkedIn to acknowledge the submitted message in its thread.
 
@@ -2246,6 +2249,7 @@ class MessageSender:
                     "owner": owner,
                     "token": confirmation,
                 },
+                **({} if timeout_ms is None else {"timeout": timeout_ms}),
             )
         except Exception:
             logger.debug("Message send could not be confirmed", exc_info=True)
@@ -2688,6 +2692,11 @@ class MessageSender:
                             owner=owner,
                             confirmation=confirmation,
                             reply_deadline=reply_deadline,
+                            **(
+                                {"timeout_ms": _ATTACHMENT_CONFIRM_TIMEOUT_MS}
+                                if attachment
+                                else {}
+                            ),
                         )
                         if confirmed is None:
                             return respond(

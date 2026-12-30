@@ -149,6 +149,21 @@ async def test_multi_line_text_is_read_beside_the_file_card(
     assert result.get("attachment_sent") is (True if status == "sent" else None)
 
 
+async def test_a_slow_file_message_is_still_confirmed(
+    dom_page,  # noqa: F811
+    pdf,
+):
+    slow = LIVE_ITEM_SEND_JS.replace("__TEXT__", "null").replace("}, 50);", "}, 4000);")
+    assert "}, 4000);" in slow
+    html = attachment_page(shown_after_send=False).replace(
+        SERVER_REPLACEMENT_SEND_JS, slow
+    )
+    html = html.replace('height:30px"></div>', 'height:30px"><p><br></p></div>')
+    dom_page.set_default_timeout(2_000)
+    result = await send_file(dom_page, html, pdf, "Hey there,\n\nsee the attached PDF.")
+    assert (result["status"], result.get("attachment_sent")) == ("sent", True), result
+
+
 async def test_failed_upload_sends_nothing(dom_page, pdf, monkeypatch):  # noqa: F811
     monkeypatch.setattr(message_sender, "_ATTACHMENT_UPLOAD_TIMEOUT_MS", 500)
     result = await send_file(dom_page, attachment_page(uploads=False), pdf)
