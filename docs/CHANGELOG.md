@@ -3,6 +3,13 @@
 Releases before 4.25.1 are on
 [GitHub Releases](https://github.com/stickerdaniel/linkedin-mcp-server/releases).
 
+## 4.33.2 (2027-01-01)
+
+### Bug Fixes
+
+- get_company_employees no longer points to search_people for more result pages. ([#1702](https://github.com/lovestaco/linkedin-mcp-server/pull/1702))
+
+
 ## 4.33.1 (2027-01-01)
 
 ### Bug Fixes
