@@ -88,7 +88,9 @@ LOAD_MORE_JS = r"""() => {
   return !!b;
 }"""
 
-PAGE_TEXT_JS = "() => (document.querySelector('main') || document.body || {}).innerText || ''"
+PAGE_TEXT_JS = (
+    "() => (document.querySelector('main') || document.body || {}).innerText || ''"
+)
 
 _SLUG_RE = re.compile(r"/in/([^/?#]+)", re.I)
 

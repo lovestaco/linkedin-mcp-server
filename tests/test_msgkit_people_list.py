@@ -120,7 +120,7 @@ async def _read_growing() -> dict:
         await asyncio.sleep(0.05)
 
     real_pause = mk._pause
-    mk._pause = no_pause
+    mk._pause = no_pause  # ty: ignore[invalid-assignment]
     try:
         async with async_playwright() as playwright:
             browser = await playwright.chromium.launch(headless=True)

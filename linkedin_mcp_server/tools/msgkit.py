@@ -82,18 +82,22 @@ _NOT_THEIRS_RE = re.compile(
 )
 
 
-def _pick_like_card(cards: list[dict[str, Any]], max_age_days: int = 0) -> dict[str, Any] | None:
+def _pick_like_card(
+    cards: list[dict[str, Any]], max_age_days: int = 0
+) -> dict[str, Any] | None:
     """The first card that is the person's own post (not a repost, not a reaction of theirs) and has a Like
     button; when max_age_days > 0 it must also be at most that old. Returns the card plus its age label."""
     for c in cards:
         head = (c.get("lines") or [])[:8]
-        if any(_NOT_THEIRS_RE.search(l) for l in head):
+        if any(_NOT_THEIRS_RE.search(line) for line in head):
             continue  # someone else's post they reposted or reacted to
         if c.get("headers", 0) > 1:
             continue  # an embedded original: a repost with thoughts
         if not c.get("like_label"):
             continue
-        age = next((l for l in head if re.match(r"^\d+\s?(s|m|h|d|w|mo|yr|y)\b", l)), None)
+        age = next(
+            (x for x in head if re.match(r"^\d+\s?(s|m|h|d|w|mo|yr|y)\b", x)), None
+        )
         if max_age_days > 0:
             days = _age_days(age) if age else None
             if days is None or days > max_age_days:
@@ -107,7 +111,19 @@ def _age_days(label: str) -> float | None:
     if not m:
         return None
     n = int(m.group(1))
-    return n * {"s": 1 / 86400, "m": 1 / 1440, "h": 1 / 24, "d": 1, "w": 7, "mo": 30, "yr": 365, "y": 365}[m.group(2)]
+    return (
+        n
+        * {
+            "s": 1 / 86400,
+            "m": 1 / 1440,
+            "h": 1 / 24,
+            "d": 1,
+            "w": 7,
+            "mo": 30,
+            "yr": 365,
+            "y": 365,
+        }[m.group(2)]
+    )
 
 
 # Per card: visible lines (for author/age/counts), the post text, and the link
@@ -362,7 +378,9 @@ async def _wait_people_ready(page: Any) -> dict[str, Any]:
         await page.mouse.wheel(0, random.randint(500, 900))
 
 
-async def _read_people_list(page: Any, max_people: int, max_seconds: float) -> dict[str, Any]:
+async def _read_people_list(
+    page: Any, max_people: int, max_seconds: float
+) -> dict[str, Any]:
     """Scroll a People page's member list to its end (clicking "Show more results" when LinkedIn shows it) and read
     every card. Stops when the list stops growing, at max_people, or after max_seconds."""
     loop = asyncio.get_running_loop()
@@ -1200,11 +1218,17 @@ def register_msgkit_tools(
         info = await _wait_people_ready(page)
         info["url"] = url
         if not info.get("ready"):
-            info.update(people=[], hidden_members=0, complete=False, scrolls=0, show_more_clicks=0)
+            info.update(
+                people=[],
+                hidden_members=0,
+                complete=False,
+                scrolls=0,
+                show_more_clicks=0,
+            )
             return info
         info.update(await _read_people_list(page, max_people, float(max_seconds)))
         try:  # back to the top, as a reader would leave it
-            await page.evaluate(_SCROLL_LIST_JS, -10**7)
+            await page.evaluate(_SCROLL_LIST_JS, -(10**7))
         except Exception:  # noqa: BLE001
             pass
         return info
@@ -1386,7 +1410,7 @@ def register_msgkit_tools(
         if not compose or out["degree"] != "1st":
             return out  # nothing to read: not connected here, or no Message action
         await _pause(1.0, 2.0)
-        session = await _open(extractor, compose)
+        session = await _open(extractor, str(compose))
         info: dict[str, Any] = {}
         seen = None  # the poll at which the newer layout's composer first showed
         for poll in range(36):  # the thread loads after the page: wait up to ~18 s
@@ -1426,7 +1450,10 @@ def register_msgkit_tools(
         post_url: str,
         ctx: Context,
         dry_run: Annotated[
-            bool, Field(description="Open the post and report its Like button; like nothing.")
+            bool,
+            Field(
+                description="Open the post and report its Like button; like nothing."
+            ),
         ] = False,
     ) -> dict[str, Any]:
         """
@@ -1441,11 +1468,19 @@ def register_msgkit_tools(
         failed (the button did not change: do not assume it was liked).
         """
         url = (post_url or "").strip()
-        if not re.match(r"^https://(www\.linkedin\.com/(posts|feed/update)/|lnkd\.in/)", url):
-            raise ValueError("post_url must be a linkedin.com/posts/, /feed/update/ or lnkd.in link")
+        if not re.match(
+            r"^https://(www\.linkedin\.com/(posts|feed/update)/|lnkd\.in/)", url
+        ):
+            raise ValueError(
+                "post_url must be a linkedin.com/posts/, /feed/update/ or lnkd.in link"
+            )
         extractor = await get_ready_extractor(ctx, tool_name="msgkit_like_post")
         out: dict[str, Any] = {
-            "url": url, "status": "not_found", "message": "", "post_url": None, "liked": False,
+            "url": url,
+            "status": "not_found",
+            "message": "",
+            "post_url": None,
+            "liked": False,
         }
         session = await _open(extractor, url)
         page = session.page
@@ -1453,7 +1488,9 @@ def register_msgkit_tools(
         try:
             await page.wait_for_selector(btn_sel, timeout=15000)
         except Exception:  # noqa: BLE001
-            out["message"] = "No Like button on the page (deleted post, or not shown to this account)."
+            out["message"] = (
+                "No Like button on the page (deleted post, or not shown to this account)."
+            )
             return out
         out["post_url"] = page.url
         await _pause(1.0, 2.0)
@@ -1472,12 +1509,18 @@ def register_msgkit_tools(
             await _pause(1.2, 2.0)
             label = await btn.get_attribute("aria-label") or ""
         except Exception as e:  # noqa: BLE001
-            out.update(status="failed", message=f"Like click failed: {type(e).__name__}: {str(e)[:150]}")
+            out.update(
+                status="failed",
+                message=f"Like click failed: {type(e).__name__}: {str(e)[:150]}",
+            )
             return out
         if label and not label.endswith("no reaction"):
             out.update(status="liked", liked=True, message="Liked.")
         else:
-            out.update(status="failed", message="The Like button did not change after the click.")
+            out.update(
+                status="failed",
+                message="The Like button did not change after the click.",
+            )
         return out
 
     @mcp.tool(
@@ -1514,8 +1557,13 @@ def register_msgkit_tools(
         extractor = await get_ready_extractor(ctx, tool_name="msgkit_like_recent_post")
         url = f"https://www.linkedin.com/in/{username}/recent-activity/all/"
         out: dict[str, Any] = {
-            "url": url, "status": "no_recent_post", "message": "",
-            "post_url": None, "share_url": None, "age": None, "liked": False,
+            "url": url,
+            "status": "no_recent_post",
+            "message": "",
+            "post_url": None,
+            "share_url": None,
+            "age": None,
+            "liked": False,
         }
         session = await _open(extractor, url)
         page = session.page
@@ -1528,7 +1576,9 @@ def register_msgkit_tools(
         cards = await page.evaluate(_LIKE_CARDS_JS, 6)
         pick = _pick_like_card(cards, max_age_days)
         if pick is None:
-            out["message"] = f"No own (non-repost) post in the first {len(cards)} cards."
+            out["message"] = (
+                f"No own (non-repost) post in the first {len(cards)} cards."
+            )
             return out
         out["post_url"], out["age"] = pick["post_url"], pick["age"]
         if not pick["like_label"].endswith("no reaction"):
@@ -1546,7 +1596,10 @@ def register_msgkit_tools(
             await _pause(1.2, 2.0)
             label = await btn.get_attribute("aria-label") or ""
         except Exception as e:  # noqa: BLE001
-            out.update(status="failed", message=f"Like click failed: {type(e).__name__}: {str(e)[:150]}")
+            out.update(
+                status="failed",
+                message=f"Like click failed: {type(e).__name__}: {str(e)[:150]}",
+            )
             return out
         if label and not label.endswith("no reaction"):
             out.update(status="liked", liked=True, message="Liked.")
@@ -1555,19 +1608,30 @@ def register_msgkit_tools(
                 # short link the server resolves), so the like can be logged against the post.
                 try:
                     await page.evaluate(_INSTALL_COPY_HOOK_JS, isolated_context=False)
-                    await card.locator('button[aria-label^="Open control menu"]').first.click(timeout=5000)
-                    await page.get_by_role("menuitem", name="Copy link to post").first.click(timeout=5000)
+                    await card.locator(
+                        'button[aria-label^="Open control menu"]'
+                    ).first.click(timeout=5000)
+                    await page.get_by_role(
+                        "menuitem", name="Copy link to post"
+                    ).first.click(timeout=5000)
                     await _pause(0.5, 1.0)
-                    copied = await page.evaluate(_TAKE_COPIED_JS, isolated_context=False)
+                    copied = await page.evaluate(
+                        _TAKE_COPIED_JS, isolated_context=False
+                    )
                     out["share_url"] = copied[-1] if copied else None
                 except Exception as e:  # noqa: BLE001
-                    out["message"] = f"Liked; could not copy the post link: {type(e).__name__}"
+                    out["message"] = (
+                        f"Liked; could not copy the post link: {type(e).__name__}"
+                    )
                     try:
                         await page.keyboard.press("Escape")
                     except Exception:  # noqa: BLE001
                         pass
         else:
-            out.update(status="failed", message="The Like button did not change after the click.")
+            out.update(
+                status="failed",
+                message="The Like button did not change after the click.",
+            )
         return out
 
     @mcp.tool(
@@ -1599,18 +1663,24 @@ def register_msgkit_tools(
         ] = False,
         like_plain_reposts: Annotated[
             bool,
-            Field(description="Like a repost that carries no words of the reposter's own."),
+            Field(
+                description="Like a repost that carries no words of the reposter's own."
+            ),
         ] = False,
         max_age_days: Annotated[
             int, Field(ge=0, le=365, description="Leave out older posts. 0: any age.")
         ] = 0,
         skip_words: Annotated[
             list[str] | None,
-            Field(description="Leave out a post whose text contains any of these (any case)."),
+            Field(
+                description="Leave out a post whose text contains any of these (any case)."
+            ),
         ] = None,
         dry_run: Annotated[
             bool,
-            Field(description="Read the posts and report what would be liked; press nothing."),
+            Field(
+                description="Read the posts and report what would be liked; press nothing."
+            ),
         ] = False,
     ) -> dict[str, Any]:
         """

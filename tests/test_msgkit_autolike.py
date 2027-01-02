@@ -1,5 +1,7 @@
 """msgkit_autolike: the pure helpers (no browser)."""
 
+from typing import Any
+
 import pytest
 
 from linkedin_mcp_server.tools import msgkit_autolike as al
@@ -53,18 +55,23 @@ def test_skip_reason_order_and_defaults():
         "text": "Hello World",
         "age_label": "2d",
     }
-    kw = dict(
-        like_company_posts=False,
-        like_plain_reposts=False,
-        max_age_days=0,
-        skip_words=[],
-    )
-    assert al.skip_reason(base, **kw) == ""
+
+    def reason(post: dict[str, Any], **changed: Any) -> str:
+        options: dict[str, Any] = {
+            "like_company_posts": False,
+            "like_plain_reposts": False,
+            "max_age_days": 0,
+            "skip_words": [],
+            **changed,
+        }
+        return al.skip_reason(post, **options)
+
+    assert reason(base) == ""
     company = {**base, "author_url": "https://www.linkedin.com/company/acme/"}
-    assert al.skip_reason(company, **kw) == "company"
-    assert al.skip_reason(company, **{**kw, "like_company_posts": True}) == ""
-    assert al.skip_reason({**base, "repost": "plain"}, **kw) == "repost"
-    assert al.skip_reason({**base, "repost": "quote"}, **kw) == ""
-    assert al.skip_reason(base, **{**kw, "max_age_days": 1}) == "old"
-    assert al.skip_reason({**base, "age_label": ""}, **{**kw, "max_age_days": 1}) == ""
-    assert al.skip_reason(base, **{**kw, "skip_words": ["world"]}) == "word"
+    assert reason(company) == "company"
+    assert reason(company, like_company_posts=True) == ""
+    assert reason({**base, "repost": "plain"}) == "repost"
+    assert reason({**base, "repost": "quote"}) == ""
+    assert reason(base, max_age_days=1) == "old"
+    assert reason({**base, "age_label": ""}, max_age_days=1) == ""
+    assert reason(base, skip_words=["world"]) == "word"

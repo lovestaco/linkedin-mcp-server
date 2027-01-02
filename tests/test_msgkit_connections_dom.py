@@ -33,7 +33,10 @@ HTML = """<!doctype html><html><body><main id="workspace" style="height:300px;ov
 async def serve(page, html: str) -> None:
     """Show `html` at the real connections address, so relative links resolve against linkedin.com."""
     await page.unroute_all()
-    await page.route(mc.CONNECTIONS_URL, lambda route: route.fulfill(status=200, content_type="text/html", body=html))
+    await page.route(
+        mc.CONNECTIONS_URL,
+        lambda route: route.fulfill(status=200, content_type="text/html", body=html),
+    )
     await page.goto(mc.CONNECTIONS_URL)
 
 
@@ -59,11 +62,17 @@ async def test_rows_are_read_the_way_the_extension_reads_them(dom_page):
         "https://www.linkedin.com/in/Grace-Hopper/",
     ]
     ada, grace = rows
-    assert ada["name"] == "Ada Lovelace" and ada["tagline"] == "Analytical Engine | Math"
+    assert (
+        ada["name"] == "Ada Lovelace" and ada["tagline"] == "Analytical Engine | Math"
+    )
     assert ada["connected_on"] == "2026-11-05"
     assert ada["message_link"].startswith("https://www.linkedin.com/messaging/compose/")
     assert "profileUrn=urn%3Ali%3Afsd_profile%3AACoAAB" in ada["message_link"]
-    assert grace["name"] == "Grace Hopper" and grace["tagline"] == "" and grace["connected_on"] == "2025-03-12"
+    assert (
+        grace["name"] == "Grace Hopper"
+        and grace["tagline"] == ""
+        and grace["connected_on"] == "2025-03-12"
+    )
 
 
 async def test_total_and_load_more(dom_page):
@@ -75,13 +84,20 @@ async def test_the_whole_loop_on_a_real_page(dom_page):
     async def no_pause(lo, hi):
         return None
 
-    out = await mc.list_connections(dom_page, stop_at_profile="https://www.linkedin.com/in/grace-hopper", pause=no_pause)
+    out = await mc.list_connections(
+        dom_page,
+        stop_at_profile="https://www.linkedin.com/in/grace-hopper",
+        pause=no_pause,
+    )
     assert [mc.profile_key(r["profile_link"]) for r in out["rows"]] == ["ada-lovelace"]
     assert out["stopped_reason"] == "checkpoint" and out["total_visible"] == 1234
 
 
 async def test_a_page_without_connections_is_empty(dom_page):
-    await serve(dom_page, "<html><body><main><p>Sign in to see your connections</p></main></body></html>")
+    await serve(
+        dom_page,
+        "<html><body><main><p>Sign in to see your connections</p></main></body></html>",
+    )
 
     async def no_pause(lo, hi):
         return None

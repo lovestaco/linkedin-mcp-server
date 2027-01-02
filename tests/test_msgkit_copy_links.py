@@ -73,12 +73,14 @@ class MenuItem:
         return self
 
     async def wait_for(self, state: str, timeout: int) -> None:
+        assert self.page.open is not None
         if self.page.open.menu * 1000 > timeout:
             raise TimeoutError(f"Timeout {timeout}ms exceeded")
         await asyncio.sleep(self.page.open.menu)
 
     async def click(self, timeout: int) -> None:
         card = self.page.open
+        assert card is not None
         if card.copy is not None:
             loop = asyncio.get_running_loop()
             loop.call_later(

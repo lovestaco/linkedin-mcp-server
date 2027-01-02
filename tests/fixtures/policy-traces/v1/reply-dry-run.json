@@ -85,7 +85,7 @@
       "call": "reply_to_conversation",
       "kind": "wait_for_function",
       "operation": "message_composer_ready",
-      "program_digest": "c0ae47ce4773",
+      "program_digest": "6842f8c71e3a",
       "section": "message",
       "timeout_ms": null
     },
@@ -96,7 +96,7 @@
       "call": "reply_to_conversation",
       "kind": "evaluate",
       "operation": "message_composer_state",
-      "program_digest": "db45c394114f",
+      "program_digest": "30b9e6bc2986",
       "section": "message"
     },
     {

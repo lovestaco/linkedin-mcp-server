@@ -98,6 +98,7 @@
     "message": "LinkedIn did not expose one unambiguous recipient-specific Message action.",
     "recipient_selected": false,
     "retry_safe": true,
+    "route": "profile",
     "sent": false,
     "status": "recipient_resolution_failed",
     "url": "https://www.linkedin.com/in/ada-lovelace/"

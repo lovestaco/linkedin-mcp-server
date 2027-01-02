@@ -316,8 +316,7 @@ class LinkedInExtractor:
         attachment_path: str | None = None,
     ) -> dict[str, Any]:
         """Compose and send a new message with explicit confirmation gating."""
-        self._message_sender.last_send_route = None
-        result = await self._message_sender.send_message(
+        return await self._message_sender.send_message(
             linkedin_username,
             message,
             confirm_send=confirm_send,
@@ -325,10 +324,6 @@ class LinkedInExtractor:
             compose_url=compose_url,
             attachment_path=attachment_path,
         )
-        route = self._message_sender.last_send_route
-        if route and isinstance(result, dict):
-            result["route"] = route
-        return result
 
     async def reply_to_conversation(
         self,

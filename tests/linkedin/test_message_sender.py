@@ -435,6 +435,7 @@ class TestSendMessage:
             "recipient_selected": False,
             "sent": False,
             "retry_safe": True,
+            "route": "profile",
         }
         navigate.assert_awaited_once_with("https://www.linkedin.com/in/testuser/")
         surface.assert_not_awaited()

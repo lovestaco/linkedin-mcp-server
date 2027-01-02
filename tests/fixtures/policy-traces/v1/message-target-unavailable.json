@@ -98,6 +98,7 @@
     "message": "LinkedIn did not expose a normal Message action for this profile. Use connect_with_person first, then retry only after the connection request is accepted.",
     "recipient_selected": false,
     "retry_safe": true,
+    "route": "profile",
     "sent": false,
     "status": "message_unavailable",
     "url": "https://www.linkedin.com/in/ada-lovelace/"

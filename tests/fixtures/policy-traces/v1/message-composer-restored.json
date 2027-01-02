@@ -171,7 +171,7 @@
       "call": "send_message",
       "kind": "wait_for_function",
       "operation": "message_composer_ready",
-      "program_digest": "c0ae47ce4773",
+      "program_digest": "6842f8c71e3a",
       "section": "message",
       "timeout_ms": null
     },
@@ -183,7 +183,7 @@
       "call": "send_message",
       "kind": "evaluate",
       "operation": "message_composer_state",
-      "program_digest": "db45c394114f",
+      "program_digest": "30b9e6bc2986",
       "section": "message"
     },
     {
@@ -194,7 +194,7 @@
       "call": "send_message",
       "kind": "evaluate",
       "operation": "message_composer_state",
-      "program_digest": "db45c394114f",
+      "program_digest": "30b9e6bc2986",
       "section": "message"
     },
     {
@@ -208,7 +208,7 @@
       "call": "send_message",
       "kind": "evaluate_handle",
       "operation": "message_composer_owner",
-      "program_digest": "78f834338b12",
+      "program_digest": "c7bd2d529f41",
       "section": "message"
     },
     {
@@ -228,7 +228,7 @@
       "handle": "handle-1",
       "kind": "handle.evaluate",
       "operation": "message_composer_write",
-      "program_digest": "2219cd2ff200",
+      "program_digest": "2be2084b61dd",
       "section": "message"
     },
     {
@@ -239,7 +239,7 @@
       "handle": "handle-1",
       "kind": "handle.evaluate",
       "operation": "message_composer_cleanup",
-      "program_digest": "4566c03c4ea8",
+      "program_digest": "f18006e99910",
       "section": "message"
     },
     {
@@ -247,7 +247,7 @@
       "handle": "handle-1",
       "kind": "handle.evaluate",
       "operation": "message_composer_dispose",
-      "program_digest": "195abada1200",
+      "program_digest": "a619596e3888",
       "section": "message"
     },
     {
@@ -261,6 +261,7 @@
     "message": "The composer already holds a draft that would be sent along with the message. The draft was left untouched.",
     "recipient_selected": true,
     "retry_safe": true,
+    "route": "profile",
     "sent": false,
     "status": "composer_occupied",
     "url": "https://www.linkedin.com/messaging/thread/2-policy-thread==/"

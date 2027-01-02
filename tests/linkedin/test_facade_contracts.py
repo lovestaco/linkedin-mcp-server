@@ -131,7 +131,8 @@ def test_permanent_facade_aliases_are_the_canonical_objects():
 
 async def test_registered_tools_match_extractor_delegates():
     tools = await create_mcp_server().list_tools()
-    tool_names = {tool.name for tool in tools}
+    # Fork: the msgkit tools have no facade delegate.
+    tool_names = {tool.name for tool in tools if not tool.name.startswith("msgkit_")}
 
     # The two session tools read no LinkedIn page, so neither has a delegate.
     session_tools = {"close_session", "get_session_status"}
@@ -533,6 +534,8 @@ async def test_facade_send_message_forwards_every_argument(mock_page):
         "Message text",
         confirm_send=False,
         profile_urn="ACoAAB",
+        compose_url=None,
+        attachment_path=None,
     )
 
 

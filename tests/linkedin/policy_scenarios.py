@@ -1439,6 +1439,8 @@ async def _facade_contract_trace() -> dict[str, Any]:
                 "output": tool.output_schema,
             }
             for tool in sorted(tools, key=lambda item: item.name)
+            # Fork: msgkit schemas are pinned in tool-contract/tools.json.
+            if not tool.name.startswith("msgkit_")
         }
     return {
         "schema_version": 1,

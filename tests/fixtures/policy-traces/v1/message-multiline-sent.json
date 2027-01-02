@@ -172,7 +172,7 @@
       "call": "send_message",
       "kind": "wait_for_function",
       "operation": "message_composer_ready",
-      "program_digest": "c0ae47ce4773",
+      "program_digest": "6842f8c71e3a",
       "section": "message",
       "timeout_ms": null
     },
@@ -184,7 +184,7 @@
       "call": "send_message",
       "kind": "evaluate",
       "operation": "message_composer_state",
-      "program_digest": "db45c394114f",
+      "program_digest": "30b9e6bc2986",
       "section": "message"
     },
     {
@@ -195,7 +195,7 @@
       "call": "send_message",
       "kind": "evaluate",
       "operation": "message_composer_state",
-      "program_digest": "db45c394114f",
+      "program_digest": "30b9e6bc2986",
       "section": "message"
     },
     {
@@ -209,7 +209,7 @@
       "call": "send_message",
       "kind": "evaluate_handle",
       "operation": "message_composer_owner",
-      "program_digest": "78f834338b12",
+      "program_digest": "c7bd2d529f41",
       "section": "message"
     },
     {
@@ -229,7 +229,7 @@
       "handle": "handle-1",
       "kind": "handle.evaluate",
       "operation": "message_composer_write",
-      "program_digest": "2219cd2ff200",
+      "program_digest": "2be2084b61dd",
       "section": "message"
     },
     {
@@ -242,7 +242,7 @@
       "handle": "handle-1",
       "kind": "handle.evaluate",
       "operation": "message_submit_ready",
-      "program_digest": "f476ce0faaf9",
+      "program_digest": "f476d610c5d1",
       "section": "message"
     },
     {
@@ -262,7 +262,7 @@
       "handle": "handle-1",
       "kind": "handle.evaluate",
       "operation": "message_submit_ready",
-      "program_digest": "f476ce0faaf9",
+      "program_digest": "f476d610c5d1",
       "section": "message"
     },
     {
@@ -277,7 +277,7 @@
       "call": "send_message",
       "kind": "evaluate",
       "operation": "message_confirmation_prepare",
-      "program_digest": "20a83d011da9",
+      "program_digest": "1ac3bc799220",
       "section": "message"
     },
     {
@@ -290,7 +290,7 @@
       "handle": "handle-1",
       "kind": "handle.evaluate",
       "operation": "message_submit",
-      "program_digest": "88dff3456522",
+      "program_digest": "50cdb198f3d1",
       "section": "message"
     },
     {
@@ -306,7 +306,7 @@
       "call": "send_message",
       "kind": "wait_for_function",
       "operation": "message_confirmation_ready",
-      "program_digest": "ffb7035dd766",
+      "program_digest": "1d51d2f9d48c",
       "section": "message",
       "timeout_ms": null
     },
@@ -335,7 +335,7 @@
       "call": "send_message",
       "kind": "evaluate",
       "operation": "message_confirmation_dispose",
-      "program_digest": "bd92ef816e24",
+      "program_digest": "e3bca0a8b62b",
       "section": "message"
     },
     {
@@ -343,7 +343,7 @@
       "handle": "handle-1",
       "kind": "handle.evaluate",
       "operation": "message_composer_dispose",
-      "program_digest": "195abada1200",
+      "program_digest": "a619596e3888",
       "section": "message"
     },
     {
@@ -357,6 +357,7 @@
     "message": "Message submitted and confirmed in the conversation UI.",
     "recipient_selected": true,
     "retry_safe": false,
+    "route": "profile",
     "sent": true,
     "status": "sent",
     "thread_id": "2-policy-thread==",

@@ -432,7 +432,12 @@ _TOOLS_WITHOUT_A_READINESS_CALL = frozenset({"close_session", "get_session_statu
 async def test_the_valid_calls_name_every_tool():
     from linkedin_mcp_server.server import create_mcp_server
 
-    registered = {tool.name for tool in await create_mcp_server().list_tools()}
+    # Fork: the msgkit tools have their own tests.
+    registered = {
+        tool.name
+        for tool in await create_mcp_server().list_tools()
+        if not tool.name.startswith("msgkit_")
+    }
 
     assert _TOOLS_WITHOUT_A_READINESS_CALL <= registered
     assert registered - _TOOLS_WITHOUT_A_READINESS_CALL == {
@@ -2421,7 +2426,12 @@ class TestMessagingTools:
         assert result["status"] == "sent"
         assert result["sent"] is True
         mock_extractor.send_message.assert_awaited_once_with(
-            "testuser", "Hello!", confirm_send=True, profile_urn=None
+            "testuser",
+            "Hello!",
+            confirm_send=True,
+            profile_urn=None,
+            compose_url=None,
+            attachment_path=None,
         )
 
     async def test_send_message_description_explains_connection_handoff(self):
@@ -2541,7 +2551,12 @@ class TestMessagingTools:
 
         assert result["status"] == "sent"
         mock_extractor.send_message.assert_awaited_once_with(
-            "testuser", "First\r\nSecond", confirm_send=True, profile_urn=None
+            "testuser",
+            "First\r\nSecond",
+            confirm_send=True,
+            profile_urn=None,
+            compose_url=None,
+            attachment_path=None,
         )
 
     @pytest.mark.parametrize(
@@ -2676,7 +2691,12 @@ class TestMessagingTools:
 
         assert result["status"] == "sent"
         mock_extractor.send_message.assert_awaited_once_with(
-            "testuser", "Hello!", confirm_send=True, profile_urn="ACoAAB1IelEB"
+            "testuser",
+            "Hello!",
+            confirm_send=True,
+            profile_urn="ACoAAB1IelEB",
+            compose_url=None,
+            attachment_path=None,
         )
 
         mock_extractor.send_message.reset_mock()
@@ -2692,6 +2712,8 @@ class TestMessagingTools:
             "Hello!",
             confirm_send=True,
             profile_urn="urn:li:fsd_profile:ACoAAB1IelEB",
+            compose_url=None,
+            attachment_path=None,
         )
 
     async def test_send_message_error(self, mock_context, serve_extractor):

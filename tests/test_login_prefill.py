@@ -23,6 +23,7 @@ async def test_fills_the_given_address(monkeypatch):
     fill = AsyncMock()
 
     assert await prefill_login_email(_page(fill)) is True
+    assert fill.await_args is not None
     assert fill.await_args.args == ("someone@example.com",)
 
 

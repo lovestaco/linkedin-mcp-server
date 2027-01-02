@@ -118,7 +118,7 @@
       },
       "send_message": {
         "coroutine": true,
-        "signature": "(self, linkedin_username: 'str', message: 'str', *, confirm_send: 'bool', profile_urn: 'str | None' = None) -> 'dict[str, Any]'"
+        "signature": "(self, linkedin_username: 'str', message: 'str', *, confirm_send: 'bool', profile_urn: 'str | None' = None, compose_url: 'str | None' = None, attachment_path: 'str | None' = None) -> 'dict[str, Any]'"
       },
       "submit_easy_apply": {
         "coroutine": true,
@@ -1038,6 +1038,30 @@
         "input": {
           "additionalProperties": false,
           "properties": {
+            "attachment_path": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Optional full path, on the machine running this server, of a\nPDF of at most 5 MB to send with the message. It is uploaded before any text\nis typed; ``attachment_failed`` means nothing was sent. On ``sent``,\n``attachment_sent`` says whether the file was then seen in the conversation."
+            },
+            "compose_url": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Optional LinkedIn /messaging/compose/ link saved earlier for this\nperson. Used only together with profile_urn and only when every recipient\nvalue in it equals that URN; then the profile page is skipped. Otherwise it\nis ignored and the profile page is used."
+            },
             "confirm_send": {
               "description": "Must be True to send the message",
               "type": "boolean"

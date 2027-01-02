@@ -249,7 +249,8 @@ _COMPOSER_LAYOUT_JS = r"""
 # Narrow exception to the generic-selector rule for #1107: enterToSend uses
 # the send-toggle class only when the verified composer has no Send button.
 # If the class changes, confirmed sends remain unavailable.
-_MESSAGE_COMPOSER_INSPECT_JS = r"""
+_MESSAGE_COMPOSER_INSPECT_JS = (
+    r"""
     const visible = element => {
         const visibility = element && getComputedStyle(element).visibility;
         return !!(
@@ -477,7 +478,9 @@ _MESSAGE_COMPOSER_INSPECT_JS = r"""
         }
         return owner;
     };
-""" + _COMPOSER_LAYOUT_JS
+"""
+    + _COMPOSER_LAYOUT_JS
+)
 
 # How a multi-line message sits in the editor. Inserting it whole with
 # `insertText` into the empty editor (`<p><br></p>`) gives one <p> per line and
@@ -1211,7 +1214,8 @@ _MESSAGE_COMPOSER_FOCUS_JS = (
     }"""
 )
 
-_MESSAGE_COMPOSER_PINNED_JS = r"""
+_MESSAGE_COMPOSER_PINNED_JS = (
+    r"""
     const visible = element => {
         const visibility = element && getComputedStyle(element).visibility;
         return !!(
@@ -1411,7 +1415,9 @@ _MESSAGE_COMPOSER_PINNED_JS = r"""
         }
         return pinned;
     };
-""" + _COMPOSER_LAYOUT_JS
+"""
+    + _COMPOSER_LAYOUT_JS
+)
 
 _MESSAGE_COMPOSER_WRITE_JS = (
     "(owner, arg) => {"
@@ -2334,6 +2340,29 @@ class MessageSender:
         compose_url: str | None = None,
         attachment_path: str | None = None,
     ) -> dict[str, Any]:
+        """Send, and report which route opened the composer (link or profile)."""
+        result = await self._send_message(
+            linkedin_username,
+            message,
+            confirm_send=confirm_send,
+            profile_urn=profile_urn,
+            compose_url=compose_url,
+            attachment_path=attachment_path,
+        )
+        if self.last_send_route:
+            result["route"] = self.last_send_route
+        return result
+
+    async def _send_message(
+        self,
+        linkedin_username: str,
+        message: str,
+        *,
+        confirm_send: bool,
+        profile_urn: str | None = None,
+        compose_url: str | None = None,
+        attachment_path: str | None = None,
+    ) -> dict[str, Any]:
         """Compose and send a new message with explicit confirmation gating.
 
         Opens LinkedIn's profile-based compose flow. That may create a separate
@@ -2351,6 +2380,7 @@ class MessageSender:
                 the recipient resolved from the loaded profile snapshot.
             attachment_path: Optional full path of a PDF sent with the message.
         """
+        self.last_send_route = None
         refusal = contracts.refuse_an_invalid_message(linkedin_username, message)
         if refusal is not None:
             return refusal

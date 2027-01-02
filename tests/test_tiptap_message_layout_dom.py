@@ -41,7 +41,9 @@ URN = "ACoAAB"
 SELF_URN = "ACoAAS"
 OTHER_URN = "ACoAAX"
 MESSAGE = "UNDELIVERED SENTINEL"
-NEW_ROUTE = f"https://www.linkedin.com/messaging/thread/new/?recipientUrns=List%28{URN}%29"
+NEW_ROUTE = (
+    f"https://www.linkedin.com/messaging/thread/new/?recipientUrns=List%28{URN}%29"
+)
 TARGET = _ProfileMessageTarget(
     profile_path="/in/fadi-eliwi/",
     profile_urn=URN,
@@ -206,9 +208,7 @@ async def _send(page, html: str, *, message: str = MESSAGE) -> dict:
             return_value=_ProfileMessageTargetResolution("resolved", TARGET),
         ),
     ):
-        return await sender.send_message(
-            "fadi-eliwi", message, confirm_send=True
-        )
+        return await sender.send_message("fadi-eliwi", message, confirm_send=True)
 
 
 class TestComposerState:
@@ -331,9 +331,7 @@ class TestSend:
         )
         assert result["status"] == "sent"
 
-    async def test_a_multi_line_message_is_written_over_the_placeholder(
-        self, dom_page
-    ):
+    async def test_a_multi_line_message_is_written_over_the_placeholder(self, dom_page):
         # The empty editor is one paragraph carrying data-placeholder. Chrome
         # copies it onto every line insertText creates, and Tiptap removes it
         # only afterwards, so the read-back in the same instant still sees it.
@@ -352,9 +350,7 @@ class TestSend:
         )
         assert result["status"] == "sent"
 
-    async def test_a_paragraph_with_another_attribute_is_still_refused(
-        self, dom_page
-    ):
+    async def test_a_paragraph_with_another_attribute_is_still_refused(self, dom_page):
         # Only a class is tolerated: a style, id or data attribute means the
         # editor holds something this tool did not write.
         styled = """
@@ -419,9 +415,7 @@ class TestSend:
 
         assert result["status"] == "send_unconfirmed"
 
-    async def test_the_same_text_already_in_the_thread_does_not_confirm(
-        self, dom_page
-    ):
+    async def test_the_same_text_already_in_the_thread_does_not_confirm(self, dom_page):
         # The text was sent before: only one MORE copy than before may confirm,
         # so a send that adds nothing must not be mistaken for the old one.
         result = await _send(
@@ -451,7 +445,12 @@ class TestSend:
             "recipient_resolution_failed",
         }
         assert result.get("sent") is not True
-        assert await dom_page.evaluate("document.getElementById('editor').innerText.trim()") == ""
+        assert (
+            await dom_page.evaluate(
+                "document.getElementById('editor').innerText.trim()"
+            )
+            == ""
+        )
 
     async def test_a_new_thread_route_for_someone_else_stops_the_send(self, dom_page):
         await dom_page.goto(
@@ -468,12 +467,15 @@ class TestSend:
                 return_value=_ProfileMessageTargetResolution("resolved", TARGET),
             ),
         ):
-            result = await sender.send_message(
-                "fadi-eliwi", MESSAGE, confirm_send=True
-            )
+            result = await sender.send_message("fadi-eliwi", MESSAGE, confirm_send=True)
 
         assert result["status"] == "recipient_resolution_failed"
-        assert await dom_page.evaluate("document.getElementById('editor').innerText.trim()") == ""
+        assert (
+            await dom_page.evaluate(
+                "document.getElementById('editor').innerText.trim()"
+            )
+            == ""
+        )
 
 
 class TestDmCheckRead:
@@ -484,7 +486,9 @@ class TestDmCheckRead:
 
         assert info["layout"] == "tiptap"
         assert info["composer"] is True
-        assert info["events"] == 1  # one row (header and body); the sidebar row is excluded
+        assert (
+            info["events"] == 1
+        )  # one row (header and body); the sidebar row is excluded
         assert "Fadi Al Eliwi" in info["senders"]
         assert "Hi" in info["text"]
 
@@ -497,7 +501,9 @@ class TestDmCheckRead:
         assert info["events"] == 0
 
     async def test_the_older_layout_is_still_read_by_its_own_classes(self, dom_page):
-        await dom_page.goto("https://www.linkedin.com/messaging/compose/?recipient=" + URN)
+        await dom_page.goto(
+            "https://www.linkedin.com/messaging/compose/?recipient=" + URN
+        )
         await dom_page.set_content(
             """<main><div class="msg-s-message-list-content">
                  <div class="msg-s-event-listitem__body">Hello old</div>
