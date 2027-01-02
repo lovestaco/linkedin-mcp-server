@@ -39,5 +39,3 @@ def test_marketplace_points_at_the_plugin_directory() -> None:
 
 def test_cursor_shares_the_plugin_mcp_config() -> None:
     _assert_mcp_contract(_load_json(_PLUGIN_MCP))
-
-

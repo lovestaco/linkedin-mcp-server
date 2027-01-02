@@ -154,8 +154,7 @@ _DOCKERFILE = (_REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
 _DOCKERFILE_INSTRUCTIONS = _logical_lines(_DOCKERFILE)
 _ENTRYPOINT_PATH = _REPO_ROOT / "scripts/docker-entrypoint.sh"
 _ENTRYPOINT = _ENTRYPOINT_PATH.read_text(encoding="utf-8")
-_README = (_REPO_ROOT / "README.md").read_text(encoding="utf-8")
-_DOCKER_GUIDE = (_REPO_ROOT / "docs" / "docker-hub.md").read_text(encoding="utf-8")
+_GUIDES = ("README.md", "docs/docker-hub.md")
 _BUILD_CONSTRAINTS_PATH = _REPO_ROOT / "requirements/build-constraints.txt"
 _PYPROJECT_PATH = _REPO_ROOT / "pyproject.toml"
 # Pinned: the probe runs against the developer's own machine, and `latest`
@@ -434,6 +433,7 @@ def test_the_build_context_carries_nothing_it_should_not(
 
 
 @pytest.mark.image_build
+@pytest.mark.documents
 def test_the_built_project_records_the_pinned_backend() -> None:
     """Which setuptools built the project, read off the wheel it produced.
 
@@ -566,6 +566,10 @@ def test_the_image_seeds_the_default_authentication_root_for_named_volumes() -> 
     assert creation < unprivileged_runtime
 
 
+def _guide(name: str) -> str:
+    return (_REPO_ROOT / name).read_text(encoding="utf-8")
+
+
 def _documented_client_mounts(document: str) -> list[str]:
     """Every ``-v`` value an MCP client would hand to ``docker`` verbatim."""
     mounts: list[str] = []
@@ -578,10 +582,11 @@ def _documented_client_mounts(document: str) -> list[str]:
     return mounts
 
 
+@pytest.mark.documents
 def test_no_documented_argument_starts_with_a_tilde() -> None:
     """No client expands one, and every ``args`` array is executed directly."""
     checked = 0
-    for document in (_README, _DOCKER_GUIDE):
+    for document in map(_guide, _GUIDES):
         for block in re.findall(r"```json\n(.*?)```", document, re.DOTALL):
             for server in json.loads(block).get("mcpServers", {}).values():
                 for argument in server.get("args", []):
